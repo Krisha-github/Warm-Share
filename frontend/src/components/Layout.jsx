@@ -1,6 +1,6 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 
 // Inline SVG icons — no external dependency
 const Icons = {
@@ -64,6 +64,43 @@ const Icons = {
   ),
 };
 
+const ChevronIcon = ({ open }) => (
+  <svg
+    width="14" height="14" viewBox="0 0 24 24"
+    fill="none" stroke="currentColor" strokeWidth="2.5"
+    style={{ transition: 'transform 0.2s ease', transform: open ? 'rotate(180deg)' : 'rotate(0deg)', flexShrink: 0 }}
+  >
+    <polyline points="6 9 12 15 18 9" />
+  </svg>
+);
+
+const ROLES = [
+  {
+    value: 'donor',
+    label: 'Donor',
+    color: '#f59e0b',
+    bg: 'rgba(245,158,11,0.12)',
+    icon: '🤲',
+    desc: 'Pledge and track donations',
+  },
+  {
+    value: 'ngo',
+    label: 'NGO',
+    color: '#3b82f6',
+    bg: 'rgba(59,130,246,0.12)',
+    icon: '🏥',
+    desc: 'Request resources, view allocations',
+  },
+  {
+    value: 'admin',
+    label: 'Admin',
+    color: '#10b981',
+    bg: 'rgba(16,185,129,0.12)',
+    icon: '⚙️',
+    desc: 'Manage the full platform',
+  },
+];
+
 const ROLE_COLORS = { donor: '#f59e0b', ngo: '#3b82f6', admin: '#10b981' };
 
 const NAV_ITEMS = [
@@ -78,6 +115,19 @@ export default function Layout() {
   const { role, setRole } = useAuth();
   const [dark, setDark] = useState(false);
   const [open, setOpen] = useState(false);
+  const [roleOpen, setRoleOpen] = useState(false);
+  const roleRef = useRef(null);
+
+  // Close role dropdown on outside click
+  useEffect(() => {
+    const handler = (e) => {
+      if (roleRef.current && !roleRef.current.contains(e.target)) {
+        setRoleOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, []);
 
   const toggleDark = () => {
     setDark(d => {
@@ -86,6 +136,7 @@ export default function Layout() {
     });
   };
 
+  const currentRole = ROLES.find(r => r.value === role);
   const items = NAV_ITEMS.filter(n => n.roles.includes(role));
 
   return (
@@ -97,20 +148,45 @@ export default function Layout() {
           <span className="sidebar__logo-text">Warm Share</span>
         </div>
 
-        <div
-          className="sidebar__role-badge"
-          style={{ '--role-color': ROLE_COLORS[role] }}
-        >
-          <span className="sidebar__role-dot" />
-          <select
-            value={role}
-            onChange={e => { setRole(e.target.value); setOpen(false); }}
-            className="sidebar__role-select"
+        {/* Custom role switcher */}
+        <div className="role-switcher" ref={roleRef}>
+          <button
+            className={`role-trigger ${roleOpen ? 'role-trigger--open' : ''}`}
+            onClick={() => setRoleOpen(o => !o)}
+            style={{ '--role-color': currentRole.color, '--role-bg': currentRole.bg }}
           >
-            <option value="donor">Donor</option>
-            <option value="ngo">NGO</option>
-            <option value="admin">Admin</option>
-          </select>
+            <span className="role-trigger__icon">{currentRole.icon}</span>
+            <div className="role-trigger__text">
+              <span className="role-trigger__label">Viewing as</span>
+              <span className="role-trigger__name">{currentRole.label}</span>
+            </div>
+            <ChevronIcon open={roleOpen} />
+          </button>
+
+          {roleOpen && (
+            <div className="role-dropdown">
+              <div className="role-dropdown__header">Switch role</div>
+              {ROLES.map(r => (
+                <button
+                  key={r.value}
+                  className={`role-option ${role === r.value ? 'role-option--active' : ''}`}
+                  style={{ '--role-color': r.color, '--role-bg': r.bg }}
+                  onClick={() => { setRole(r.value); setRoleOpen(false); setOpen(false); }}
+                >
+                  <span className="role-option__icon">{r.icon}</span>
+                  <div className="role-option__text">
+                    <span className="role-option__name">{r.label}</span>
+                    <span className="role-option__desc">{r.desc}</span>
+                  </div>
+                  {role === r.value && (
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" style={{ flexShrink: 0, color: r.color }}>
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         <nav className="sidebar__nav">

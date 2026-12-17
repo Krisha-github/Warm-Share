@@ -1,22 +1,31 @@
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
+import { ToastProvider } from "./components/Toast";
 import Layout from "./components/Layout";
-import Placeholder from "./pages/Placeholder";
+import Dashboard from "./pages/Dashboard";
+import Marketplace from "./pages/Marketplace";
+import Allocation from "./pages/Allocation";
+import Deliveries from "./pages/Deliveries";
+import ReliefMap from "./pages/Map";
+import "./styles/global.css";
+import "./styles/components.css";
 
 export default function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
-        <Routes>
-          <Route element={<Layout />}>
-            <Route path="/"            element={<Placeholder title="Dashboard" />} />
-            <Route path="/marketplace" element={<Placeholder title="Donation Marketplace" />} />
-            <Route path="/allocation"  element={<Placeholder title="Smart Allocation" />} />
-            <Route path="/deliveries"  element={<Placeholder title="Volunteer & Delivery" />} />
-            <Route path="/map"         element={<Placeholder title="Live Relief Map" />} />
-          </Route>
-        </Routes>
-      </BrowserRouter>
+      <ToastProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route element={<Layout />}>
+              <Route path="/"            element={<Dashboard />} />
+              <Route path="/marketplace" element={<Marketplace />} />
+              <Route path="/allocation"  element={<Allocation />} />
+              <Route path="/deliveries"  element={<Deliveries />} />
+              <Route path="/map"         element={<ReliefMap />} />
+            </Route>
+          </Routes>
+        </BrowserRouter>
+      </ToastProvider>
     </AuthProvider>
   );
 }

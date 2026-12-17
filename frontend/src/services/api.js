@@ -1,6 +1,13 @@
-import { mockDonations, mockRequests, mockAllocation } from "../mock/data";
+import {
+  mockDonations,
+  mockRequests,
+  mockAllocation,
+  mockDeliveries,
+  mockWeather,
+  mockImpact,
+} from "../mock/data";
 
-// ─── Toggle this one flag when Devii's backend is deployed ───────────────────
+// ─── Toggle this one flag when the backend is deployed ───────────────────────
 const USE_MOCK = true;
 const BASE_URL = import.meta.env.VITE_API_URL;
 // ─────────────────────────────────────────────────────────────────────────────
@@ -45,4 +52,24 @@ export const api = {
     USE_MOCK
       ? delay({ batchId, status: "confirmed" })
       : request(`/allocation/${batchId}/confirm`, { method: "POST" }),
+
+  // Deliveries
+  getDeliveries: () =>
+    USE_MOCK ? delay(mockDeliveries) : request("/deliveries"),
+
+  updateDeliveryStatus: (deliveryId, status) =>
+    USE_MOCK
+      ? delay({ deliveryId, status })
+      : request(`/deliveries/${deliveryId}/status`, {
+          method: "PATCH",
+          body: JSON.stringify({ status }),
+        }),
+
+  // Weather
+  getWeather: () =>
+    USE_MOCK ? delay(mockWeather) : request("/weather"),
+
+  // Impact
+  getImpact: () =>
+    USE_MOCK ? delay(mockImpact) : request("/impact"),
 };

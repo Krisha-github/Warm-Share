@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useMotionValue, useReducedMotion, useSpring, useTransform } from 'framer-motion';
+import { MapContainer, TileLayer } from 'react-leaflet';
 import { api } from '../../services/api';
 
 const VIEW_WIDTH = 640;
 const VIEW_HEIGHT = 360;
+const MAP_CENTER = [26.2, 92.7];
+const MAP_ZOOM = 7;
+const TILE_SIZE = 256;
 const RESOURCES = [
   ['blankets', 'blankets'],
   ['warm_clothes', 'warm clothes'],
@@ -14,9 +18,16 @@ function project(point) {
   const longitude = Number(point?.lng);
   const latitude = Number(point?.lat);
   if (!Number.isFinite(longitude) || !Number.isFinite(latitude)) return null;
+  const scale = TILE_SIZE * 2 ** MAP_ZOOM;
+  const mercatorY = coordinate => {
+    const radians = (coordinate * Math.PI) / 180;
+    return (0.5 - Math.asinh(Math.tan(radians)) / (2 * Math.PI)) * scale;
+  };
+  const centerX = ((MAP_CENTER[1] + 180) / 360) * scale;
+  const pointX = ((longitude + 180) / 360) * scale;
   return {
-    x: Math.max(12, Math.min(VIEW_WIDTH - 12, ((longitude - 88) / 10) * VIEW_WIDTH)),
-    y: Math.max(12, Math.min(VIEW_HEIGHT - 12, ((30 - latitude) / 8) * VIEW_HEIGHT)),
+    x: VIEW_WIDTH / 2 + pointX - centerX,
+    y: VIEW_HEIGHT / 2 + mercatorY(latitude) - mercatorY(MAP_CENTER[0]),
   };
 }
 
@@ -337,6 +348,27 @@ export default function ReliefMap({ onManageDeliveries }) {
       )}
       <div className="ws-relief-layout">
         <div className="ws-relief-map-wrap">
+          <MapContainer
+            className="ws-relief-map-leaflet"
+            center={MAP_CENTER}
+            zoom={MAP_ZOOM}
+            minZoom={4}
+            maxZoom={19}
+            zoomControl={false}
+            scrollWheelZoom={false}
+            doubleClickZoom={false}
+            touchZoom={false}
+            boxZoom={false}
+            keyboard={false}
+            dragging={false}
+            aria-label="Relief deliveries map"
+          >
+            <TileLayer
+              url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+              maxZoom={19}
+              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            />
+          </MapContainer>
           <svg
             className="ws-relief-map-svg"
             viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}

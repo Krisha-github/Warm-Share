@@ -155,14 +155,14 @@ export default function WeatherMap() {
           center={DEFAULT_CENTER}
           zoom={6}
           minZoom={4}
-          maxZoom={11}
+          maxZoom={19}
           scrollWheelZoom={false}
-          attributionControl={false}
           aria-label="Weather map of NGO zones"
         >
           <TileLayer
-            url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-            attribution="&copy; OpenStreetMap contributors &copy; CARTO"
+            url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+            maxZoom={19}
+            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
           />
           <MapResizeInvalidator />
           <MapExtent points={points} />
@@ -209,9 +209,6 @@ export default function WeatherMap() {
         {!loading && !error && !visibleZones.length && (
           <p className="ws-map-empty">No weather zones are available for this account.</p>
         )}
-        <span className="ws-weather-attribution">
-        &copy; OpenStreetMap contributors &middot; &copy; CARTO
-        </span>
       </div>
       <div className="ws-weather-footer">
         <div className="ws-weather-legend" aria-label="Weather intensity legend">

@@ -35,6 +35,7 @@ class InMemoryDistanceCache:
         distance_meters: int | None,
         duration_seconds: int | None,
         status: str = "SUCCESS",
+        estimated: bool = False,
     ) -> dict:
         now = int(time.time())
         item = {
@@ -44,6 +45,7 @@ class InMemoryDistanceCache:
             "distance_meters": distance_meters,
             "duration_seconds": duration_seconds,
             "status": status,
+            "estimated": estimated,
             "calculated_at": datetime.now(timezone.utc).isoformat(),
             "expires_at": now + TTL_SECONDS,
         }

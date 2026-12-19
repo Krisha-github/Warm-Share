@@ -55,7 +55,7 @@ def find_nearest_warehouse(
     return best_wh
 
 
-def prepare_donation_record(payload: dict, warehouses: list[dict], distance_cache) -> dict:
+def prepare_donation_records(payload: dict, warehouses: list[dict], distance_cache) -> list[dict]:
     geocoded = geocode_address(payload["address"])
     if not geocoded:
         raise ValueError("Could not geocode donor address.")
@@ -63,27 +63,32 @@ def prepare_donation_record(payload: dict, warehouses: list[dict], distance_cach
     lat = geocoded["latitude"]
     lon = geocoded["longitude"]
     h3_cell = latlng_to_h3(lat, lon)
-
-    nearest = find_nearest_warehouse(
-        donor_lat=lat,
-        donor_lon=lon,
-        donor_h3=h3_cell,
-        resource=payload["resource"],
-        warehouses=warehouses,
-        distance_cache=distance_cache,
-    )
-    if not nearest:
-        raise ValueError("No eligible nearby warehouse found for this resource.")
-
-    return {
-        "donor_id": payload["donor_id"],
-        "resource": payload["resource"],
-        "pledged_quantity": int(payload["pledged_quantity"]),
-        "collection_mode": payload.get("collection_mode", "DROP_OFF"),
-        "donor_address": geocoded["formatted_address"],
-        "latitude": lat,
-        "longitude": lon,
-        "h3_cell": h3_cell,
-        "assigned_warehouse_id": nearest["warehouse_id"],
-        "estimated_distance_meters": nearest["distance_meters"],
-    }
+    records = []
+    for resource, quantity in payload["items"].items():
+        if quantity <= 0:
+            continue
+        nearest = find_nearest_warehouse(
+            donor_lat=lat,
+            donor_lon=lon,
+            donor_h3=h3_cell,
+            resource=resource,
+            warehouses=warehouses,
+            distance_cache=distance_cache,
+        )
+        if not nearest:
+            raise ValueError("No eligible nearby warehouse found for a resource.")
+        records.append({
+            "donor_id": payload["donor_id"],
+            "donor_name": payload["name"],
+            "donor_phone": payload["phone"],
+            "resource": resource,
+            "pledged_quantity": int(quantity),
+            "collection_mode": payload.get("collection_mode", "DROP_OFF"),
+            "donor_address": geocoded["formatted_address"],
+            "latitude": lat,
+            "longitude": lon,
+            "h3_cell": h3_cell,
+            "assigned_warehouse_id": nearest["warehouse_id"],
+            "estimated_distance_meters": nearest["distance_meters"],
+        })
+    return records

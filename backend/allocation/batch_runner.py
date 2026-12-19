@@ -1,11 +1,63 @@
-from datetime import datetime, timezone
+"""
+Allocation batch runner.
+
+Changes vs. original:
+- B8: weather fetched in parallel via ThreadPoolExecutor; reuses a cached
+  WeatherRecord if it is less than 3 hours old.
+- B8: ORS failures fall back gracefully (handled inside routing.py).
+- B9: requests keyed by (ngo_id, resource) so two open requests for the
+  same resource don't overwrite each other in the demand map.
+"""
+import logging
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timezone, timedelta
+
 from allocation.demand import build_ngo_demand
 from allocation.priority import compute_resource_priorities
 from allocation.candidate_edges import get_candidate_warehouses, resolve_edge_distances
 from allocation.min_cost_flow import solve_resource_allocation
 from weather.open_meteo import fetch_48h_weather
 
+logger = logging.getLogger(__name__)
+
 RESOURCES = ("blankets", "warm_clothes", "tarpaulin_sheets")
+WEATHER_CACHE_MAX_AGE_HOURS = 3
+
+
+def _weather_is_fresh(weather_record: dict) -> bool:
+    """Return True if the stored record is less than WEATHER_CACHE_MAX_AGE_HOURS old."""
+    fetched_at = weather_record.get("fetched_at", "")
+    if not fetched_at:
+        return False
+    try:
+        age = datetime.now(timezone.utc) - datetime.fromisoformat(fetched_at)
+        return age < timedelta(hours=WEATHER_CACHE_MAX_AGE_HOURS)
+    except ValueError:
+        return False
+
+
+def _fetch_weather_for_ngo(ngo: dict, weather_repo) -> tuple[str, dict]:
+    """Fetch (or return cached) weather for one NGO.  Returns (ngo_id, scores)."""
+    ngo_id = ngo["ngo_id"]
+
+    # Try cache first (B8)
+    if weather_repo:
+        try:
+            cached = weather_repo.get_weather_for_ngo(ngo_id)
+            if cached and _weather_is_fresh(cached):
+                logger.debug("Weather cache hit for %s", ngo_id)
+                return ngo_id, cached["scores"]
+        except Exception:
+            pass  # cache miss is not fatal
+
+    w_data = fetch_48h_weather(ngo["latitude"], ngo["longitude"])
+    if weather_repo:
+        try:
+            weather_repo.save_weather(ngo_id, w_data)
+        except Exception as exc:
+            logger.warning("Failed to save weather for %s: %s", ngo_id, exc)
+
+    return ngo_id, w_data["scores"]
 
 
 def run_allocation_batch(
@@ -25,15 +77,24 @@ def run_allocation_batch(
     ngo_map = {n["ngo_id"]: n for n in ngos if n.get("active", True)}
     active_ngo_ids = {r["ngo_id"] for r in requests if r.get("status", "OPEN") == "OPEN"}
 
+    # B8: fetch weather in parallel
     weather_scores: dict[str, dict[str, float]] = {}
-    for nid in active_ngo_ids:
-        ngo = ngo_map.get(nid)
-        if not ngo:
-            continue
-        w_data = fetch_48h_weather(ngo["latitude"], ngo["longitude"])
-        weather_scores[nid] = w_data["scores"]
-        if weather_repo:
-            weather_repo.save_weather(nid, w_data)
+    active_ngos_to_fetch = [
+        ngo_map[nid] for nid in active_ngo_ids if nid in ngo_map
+    ]
+    with ThreadPoolExecutor(max_workers=min(8, len(active_ngos_to_fetch) or 1)) as pool:
+        futures = {
+            pool.submit(_fetch_weather_for_ngo, ngo, weather_repo): ngo["ngo_id"]
+            for ngo in active_ngos_to_fetch
+        }
+        for future in as_completed(futures):
+            ngo_id = futures[future]
+            try:
+                _, scores = future.result()
+                weather_scores[ngo_id] = scores
+            except Exception as exc:
+                logger.warning("Weather fetch failed for %s: %s — using zero scores", ngo_id, exc)
+                weather_scores[ngo_id] = {r: 0.0 for r in RESOURCES}
 
     all_allocations: list[dict] = []
     all_unmet: list[dict] = []
@@ -61,7 +122,8 @@ def run_allocation_batch(
 
         k = initial_k
         edge_distances: dict[tuple[str, str], int] = {}
-        result = {"allocations": [], "unmet_demand": [], "penalty_b_used": 0}
+        estimated_edges: set[tuple[str, str]] = set()
+        result: dict = {"allocations": [], "unmet_demand": [], "penalty_b_used": 0}
 
         for _ in range(max_expansions + 1):
             pairs = []
@@ -72,7 +134,7 @@ def run_allocation_batch(
                 for wh in get_candidate_warehouses(ngo, warehouses, resource, k=k, max_candidates=5 + k):
                     pairs.append((wh, ngo))
 
-            new_dists = resolve_edge_distances(pairs, distance_cache)
+            new_dists = resolve_edge_distances(pairs, distance_cache, estimated_edges)
             edge_distances.update(new_dists)
 
             result = solve_resource_allocation(
@@ -82,6 +144,7 @@ def run_allocation_batch(
                 ngo_priorities=ngo_priorities,
                 edge_distances_meters=edge_distances,
                 penalty_b=penalty_b,
+                estimated_edge_pairs=estimated_edges,
             )
 
             if not result["unmet_demand"]:

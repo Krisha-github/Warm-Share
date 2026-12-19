@@ -28,13 +28,17 @@ import {
 } from './adapters';
 
 // ── Configuration ──────────────────────────────────────────────────────────
-const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
+const COGNITO_CONFIGURED = Boolean(
+  import.meta.env.VITE_COGNITO_USER_POOL_ID && import.meta.env.VITE_COGNITO_CLIENT_ID,
+);
+const LOCAL_MOCK_MODE = import.meta.env.VITE_USE_MOCK === 'true' && !COGNITO_CONFIGURED;
 const BASE_URL  = import.meta.env.VITE_API_URL ?? '';
 const mockCreatedDonations = [];
 const mockCreatedRequests = [];
 const mockDeliveryStatuses = new Map();
 const mockGeneratedDeliveries = [];
 let mockLatestAllocation = mockAllocation;
+let _demoSession = null;
 let mockNgoProfile = {
   ngo_id: 'n1',
   name: 'Guwahati Relief Trust',
@@ -67,14 +71,61 @@ function listMockDeliveries() {
   }));
 }
 
+function useMockData() {
+  return LOCAL_MOCK_MODE || Boolean(_demoSession);
+}
+
+function visibleMockDonations(donations) {
+  if (!_demoSession) return donations;
+  return _demoSession.role === 'Donor'
+    ? donations.filter(donation => donation.donor_id === _demoSession.userId)
+    : [];
+}
+
+function visibleMockRequests(requests) {
+  if (!_demoSession) return requests;
+  return _demoSession.role === 'Admin'
+    ? requests
+    : _demoSession.role === 'NGO'
+      ? requests.filter(request => request.ngo_id === _demoSession.userId)
+      : [];
+}
+
+function visibleMockDeliveries(deliveries) {
+  if (!_demoSession) return deliveries;
+  if (_demoSession.role === 'Admin') return deliveries;
+  if (_demoSession.role === 'NGO') {
+    return deliveries.filter(delivery => delivery.ngo_id === _demoSession.userId);
+  }
+  if (_demoSession.role === 'WarehouseOperator') {
+    return deliveries.filter(delivery => delivery.warehouse_id === _demoSession.userId);
+  }
+  return [];
+}
+
 // Token holder — set by AuthContext after sign-in, cleared on sign-out.
 // Never put the token in a URL, localStorage, or console.log.
 let _idToken = null;
-export function setAuthToken(token) { _idToken = token ?? null; }
-export function clearAuthToken()    { _idToken = null; }
+export function setAuthToken(token) {
+  _demoSession = null;
+  _idToken = token ?? null;
+}
+export function setApiDemoSession(session) {
+  _idToken = null;
+  _demoSession = session?.demo
+    ? { role: session.role, userId: session.userId }
+    : null;
+}
+export function clearAuthToken() {
+  _idToken = null;
+  _demoSession = null;
+}
 
 // ── HTTP helper ────────────────────────────────────────────────────────────
 async function request(path, options = {}) {
+  if (useMockData()) {
+    throw new Error('Backend requests are disabled in demo and local mock modes.');
+  }
   const headers = { 'Content-Type': 'application/json' };
   if (_idToken) headers['Authorization'] = `Bearer ${_idToken}`;
 
@@ -103,25 +154,30 @@ const delay = (data, ms = 350) =>
 export const api = {
   // ── Donations ─────────────────────────────────────────────────────────
   getDonations: () =>
-    USE_MOCK
-      ? delay(mockDonations.map(adaptDonation))
+    useMockData()
+      ? delay((_demoSession?.role === 'Admin' || !_demoSession
+        ? mockDonations
+        : []).map(adaptDonation))
       : request('/donations').then(list => list.map(adaptDonation)),
 
   getDonationsMine: () =>
-    USE_MOCK
-      ? delay([...mockDonations, ...mockCreatedDonations].map(adaptDonation))
+    useMockData()
+      ? delay(visibleMockDonations([...mockDonations, ...mockCreatedDonations]).map(adaptDonation))
       : request('/donations/mine').then(list => list.map(adaptDonation)),
 
   createDonation: (body) =>
-    USE_MOCK
+    useMockData()
       ? (() => {
+          if (_demoSession && _demoSession.role !== 'Donor') {
+            return Promise.reject(new Error('Only a donor demo session can create donations.'));
+          }
           const pledgeId = `mock-pledge-${Date.now()}`;
           const donations = Object.entries(body.items)
             .filter(([, quantity]) => quantity > 0)
             .map(([resource, quantity], index) => ({
               donation_id: `${pledgeId}-${index + 1}`,
               pledge_id: pledgeId,
-              donor_id: 'd1',
+              donor_id: _demoSession?.userId ?? 'd1',
               donor_name: body.name,
               resource,
               pledged_quantity: quantity,
@@ -140,18 +196,21 @@ export const api = {
 
   // ── Requests ──────────────────────────────────────────────────────────
   getRequests: () =>
-    USE_MOCK
-      ? delay([...mockRequests, ...mockCreatedRequests].map(adaptRequest))
+    useMockData()
+      ? delay(visibleMockRequests([...mockRequests, ...mockCreatedRequests]).map(adaptRequest))
       : request('/requests').then(list => list.map(adaptRequest)),
 
   createRequest: (body) =>
-    USE_MOCK
+    useMockData()
       ? (() => {
+          if (_demoSession && _demoSession.role !== 'NGO') {
+            return Promise.reject(new Error('Only an NGO demo session can create requests.'));
+          }
           const requests = Object.entries(body.items)
             .filter(([, item]) => item.requested_quantity > 0)
             .map(([resource, item], index) => ({
               request_id: `mock-request-${Date.now()}-${index}`,
-              ngo_id: 'n1',
+              ngo_id: _demoSession?.userId ?? 'n1',
               resource,
               requested_quantity: item.requested_quantity,
               current_stock: item.current_stock,
@@ -166,19 +225,29 @@ export const api = {
           .then(list => list.map(adaptRequest)),
 
   getNGOMe: () =>
-    USE_MOCK ? delay({ ...mockNgoProfile }) : request('/ngos/me'),
+    useMockData()
+      ? _demoSession && _demoSession.role !== 'NGO'
+        ? Promise.reject(new Error('NGO profile is not available in this demo role.'))
+        : delay({ ...mockNgoProfile })
+      : request('/ngos/me'),
 
   createNGOProfile: (body) =>
-    USE_MOCK
+    useMockData()
       ? (() => {
+          if (_demoSession && _demoSession.role !== 'NGO') {
+            return Promise.reject(new Error('Only an NGO demo session can save an NGO profile.'));
+          }
           saveMockNGOProfile(body);
           return delay({ ...mockNgoProfile });
         })()
       : request('/ngos', { method: 'POST', body: JSON.stringify(body) }),
 
   updateNGOMe: (body) =>
-    USE_MOCK
+    useMockData()
       ? (() => {
+          if (_demoSession && _demoSession.role !== 'NGO') {
+            return Promise.reject(new Error('Only an NGO demo session can update an NGO profile.'));
+          }
           saveMockNGOProfile(body);
           return delay({ ...mockNgoProfile });
         })()
@@ -186,21 +255,33 @@ export const api = {
 
   // ── Allocation ────────────────────────────────────────────────────────
   getAllocation: (batchId = 'latest') =>
-    USE_MOCK
+    useMockData()
       ? (() => {
           const batch = batchId === 'latest'
             ? mockLatestAllocation
             : mockLatestAllocation.batch_id === batchId ? mockLatestAllocation : null;
-          return batch
-            ? delay(adaptAllocation(batch))
-            : Promise.reject(new Error('Allocation batch not found'));
+          if (!batch) return Promise.reject(new Error('Allocation batch not found'));
+          const allocation = adaptAllocation(batch);
+          if (_demoSession && !['Admin', 'NGO'].includes(_demoSession.role)) {
+            return Promise.reject(new Error('Allocations are not available in this demo role.'));
+          }
+          return delay(_demoSession?.role === 'NGO'
+            ? {
+                ...allocation,
+                allocations: allocation.allocations.filter(item => item.ngoId === _demoSession.userId),
+                unmetDemand: allocation.unmetDemand.filter(item => item.ngoId === _demoSession.userId),
+              }
+            : allocation);
         })()
       : request(batchId === 'latest' ? '/allocation/latest' : `/allocation/${batchId}`)
           .then(adaptAllocation),
 
   runAllocation: () =>
-    USE_MOCK
+    useMockData()
       ? (() => {
+          if (_demoSession && _demoSession.role !== 'Admin') {
+            return Promise.reject(new Error('Only an admin demo session can run allocation.'));
+          }
           mockLatestAllocation = {
             ...mockAllocation,
             batch_id: `mock-batch-${Date.now()}`,
@@ -213,8 +294,11 @@ export const api = {
 
   // Phase 3: renamed confirm → approve to match backend contract
   confirmAllocation: (batchId) =>
-    USE_MOCK
+    useMockData()
       ? (() => {
+          if (_demoSession && _demoSession.role !== 'Admin') {
+            return Promise.reject(new Error('Only an admin demo session can approve allocation.'));
+          }
           if (mockLatestAllocation.batch_id !== batchId) {
             return Promise.reject(new Error('Allocation batch not found'));
           }
@@ -242,15 +326,26 @@ export const api = {
 
   // ── Deliveries ────────────────────────────────────────────────────────
   getDeliveries: () =>
-    USE_MOCK
-      ? delay(listMockDeliveries().map(adaptDelivery))
+    useMockData()
+      ? delay(visibleMockDeliveries(listMockDeliveries()).map(adaptDelivery))
       : request('/deliveries').then(list => list.map(adaptDelivery)),
 
   updateDeliveryStatus: (deliveryId, status) =>
-    USE_MOCK
+    useMockData()
       ? (() => {
           const delivery = listMockDeliveries().find(item => item.delivery_id === deliveryId);
           if (!delivery) return Promise.reject(new Error('Delivery not found'));
+          if (_demoSession?.role === 'NGO'
+            && (status !== 'DELIVERED' || delivery.ngo_id !== _demoSession.userId)) {
+            return Promise.reject(new Error('This NGO demo can only confirm its own deliveries.'));
+          }
+          if (_demoSession?.role === 'WarehouseOperator'
+            && (status !== 'DISPATCHED' || delivery.warehouse_id !== _demoSession.userId)) {
+            return Promise.reject(new Error('This warehouse demo can only dispatch its own deliveries.'));
+          }
+          if (_demoSession && !['Admin', 'NGO', 'WarehouseOperator'].includes(_demoSession.role)) {
+            return Promise.reject(new Error('This demo role cannot update delivery status.'));
+          }
           mockDeliveryStatuses.set(deliveryId, status);
           return delay(adaptDelivery({ ...delivery, status }));
         })()
@@ -260,13 +355,24 @@ export const api = {
         }).then(adaptDelivery),
 
   receiveDonation: (donationId, receivedQuantity) =>
-    USE_MOCK
-      ? delay({
-          donation_id: donationId,
-          status: 'RECEIVED',
-          received_quantity: receivedQuantity,
-          remaining_quantity: receivedQuantity,
-        })
+    useMockData()
+      ? (() => {
+          if (_demoSession && _demoSession.role !== 'WarehouseOperator') {
+            return Promise.reject(new Error('Only a warehouse demo session can receive donations.'));
+          }
+          const donation = [...mockDonations, ...mockCreatedDonations]
+            .find(item => item.donation_id === donationId);
+          if (!donation) return Promise.reject(new Error('Donation not found.'));
+          donation.status = 'RECEIVED';
+          donation.received_quantity = receivedQuantity;
+          donation.remaining_quantity = receivedQuantity;
+          return delay({
+            donation_id: donationId,
+            status: donation.status,
+            received_quantity: donation.received_quantity,
+            remaining_quantity: donation.remaining_quantity,
+          });
+        })()
       : request(`/donations/${donationId}/receive`, {
           method: 'PATCH',
           body: JSON.stringify({ received_quantity: receivedQuantity }),
@@ -274,7 +380,7 @@ export const api = {
 
   // ── Weather ───────────────────────────────────────────────────────────
   getWeather: () =>
-    USE_MOCK
+    useMockData()
       ? delay(mockWeather.zones.map(z => {
           const ngo = mockNGOs.find(n => n.ngoId === z.ngoId) ?? {};
           return adaptWeatherRecord({
@@ -294,28 +400,37 @@ export const api = {
             fetched_at: mockWeather.updatedAt,
             condition: z.condition,
           });
-        }))
+        }).filter(record => !_demoSession || (
+          _demoSession.role === 'Admin'
+          || (_demoSession.role === 'NGO' && record.ngoId === _demoSession.userId)
+        )))
       : request('/weather').then(list => list.map(adaptWeatherRecord)),
 
   // ── NGOs (Admin map / relief feed) ───────────────────────────────────
   getNGOs: () =>
-    USE_MOCK
-      ? delay(mockNGOs.map(adaptNGO))
+    useMockData()
+      ? delay(mockNGOs
+        .filter(ngo => !_demoSession
+          || _demoSession.role === 'Admin'
+          || (_demoSession.role === 'NGO' && ngo.ngoId === _demoSession.userId))
+        .map(adaptNGO))
       : request('/ngos').then(list => list.map(adaptNGO)),
 
   // ── Summary (replaces /impact) ────────────────────────────────────────
   getSummary: () =>
-    USE_MOCK
-      ? delay(adaptSummary({
-          ...mockSummary,
-          latest_batch_id: mockLatestAllocation.batch_id,
-        }))
+    useMockData()
+      ? _demoSession && _demoSession.role !== 'Admin'
+        ? Promise.reject(new Error('The admin summary is not available in this demo role.'))
+        : delay(adaptSummary({
+            ...mockSummary,
+            latest_batch_id: mockLatestAllocation.batch_id,
+          }))
       : request('/admin/summary').then(adaptSummary),
 
   // ── Relief feed (live map) ────────────────────────────────────────────
   getReliefFeed: () =>
-    USE_MOCK
-      ? delay(listMockDeliveries().map(delivery => {
+    useMockData()
+      ? delay(visibleMockDeliveries(listMockDeliveries()).map(delivery => {
           const warehouse = mockWarehouses.find(
             item => item.warehouseId === delivery.warehouse_id,
           );

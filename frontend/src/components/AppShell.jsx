@@ -19,7 +19,9 @@ const ROLE_LABEL = {
 };
 
 export default function AppShell() {
-  const { role, USE_MOCK, mockLogin, signOut } = useAuth();
+  const { role, demoSession, localMockMode, startDemoSession, signOut } = useAuth();
+  const roleOptions = Object.entries(ROLE_LABEL)
+    .filter(([value]) => value !== 'WarehouseOperator' || localMockMode);
   const [dark, setDark] = useState(() => {
     try {
       return localStorage.getItem('ws-theme') === 'dark';
@@ -50,10 +52,14 @@ export default function AppShell() {
     }
   };
 
-  const handleMockRole = event => {
+  const handleDemoRole = async event => {
     const nextRole = event.target.value;
-    mockLogin(nextRole);
-    navigate(ROLE_HOME[nextRole], { replace: true });
+    try {
+      await startDemoSession(nextRole);
+      navigate(ROLE_HOME[nextRole], { replace: true });
+    } catch (error) {
+      toast(error.message || 'Demo role could not be changed.', 'error');
+    }
   };
 
   return (
@@ -71,11 +77,11 @@ export default function AppShell() {
         </Link>
 
         <div className="ws-topbar__actions">
-          {USE_MOCK && (
+          {demoSession?.demo && (
             <label className="ws-mock-switch">
-              <span className="ws-sr-only">Mock role</span>
-              <select value={role} onChange={handleMockRole} aria-label="Switch mock role">
-                {Object.entries(ROLE_LABEL).map(([value, label]) => (
+              <span className="ws-sr-only">Demo role</span>
+              <select value={role} onChange={handleDemoRole} aria-label="Switch demo role">
+                {roleOptions.map(([value, label]) => (
                   <option value={value} key={value}>{label}</option>
                 ))}
               </select>

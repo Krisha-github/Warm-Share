@@ -7,6 +7,7 @@ import {
   useTransform,
 } from 'framer-motion';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 
 const IMPACT = [
   { value: 12400, suffix: '+', label: 'items shared' },
@@ -150,6 +151,8 @@ function FloatingIllustrations() {
 
 export default function LandingPage() {
   const reducedMotion = useReducedMotion();
+  const { demoEnabled, localMockMode } = useAuth();
+  const demoAvailable = demoEnabled || localMockMode;
   const words = ['Warmth', 'moves', 'when', 'we', 'share.'];
 
   return (
@@ -169,6 +172,9 @@ export default function LandingPage() {
         </Link>
         <div className="ws-landing-nav__actions">
           <span className="ws-landing-nav__tag">Community powered relief</span>
+          {demoAvailable && (
+            <Link className="ws-button ws-button--quiet" to="/login?demo=true#demo-sessions">Try the demo</Link>
+          )}
           <Link className="ws-button ws-button--quiet" to="/login">Sign in</Link>
         </div>
       </nav>
@@ -214,6 +220,11 @@ export default function LandingPage() {
             <Link to="/login?signup=donor" className="ws-button ws-button--butter">
               Share what you can <span aria-hidden="true">→</span>
             </Link>
+            {demoAvailable && (
+              <Link to="/login?demo=true#demo-sessions" className="ws-button ws-button--quiet">
+                Try the demo
+              </Link>
+            )}
             <a href="#how-it-works" className="ws-text-link">See how it works</a>
           </motion.div>
           <div className="ws-hero__assurance">
@@ -261,6 +272,35 @@ export default function LandingPage() {
               </span>
               <h3>{step.title}</h3>
               <p>{step.copy}</p>
+            </motion.article>
+          ))}
+        </div>
+      </section>
+
+      <section className="ws-safety" aria-labelledby="safety-heading">
+        <div className="ws-safety__heading">
+          <p className="ws-eyebrow">Care at every step</p>
+          <h2 id="safety-heading">How we keep it safe</h2>
+        </div>
+        <div className="ws-safety__grid">
+          {[
+            'Cognito sign-in keeps roles in verified tokens.',
+            'The server enforces roles on every API call.',
+            'API keys stay in server environment variables, never in code or the browser.',
+            'Automatic secret scanning runs on every push.',
+            'Input validation and rate limiting help protect every request.',
+            'Donors see only their own data and NGO names, never other people’s phone numbers.',
+          ].map((text, index) => (
+            <motion.article
+              className="ws-safety-card"
+              key={text}
+              initial={reducedMotion ? false : { opacity: 0, y: 18 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.2 }}
+              transition={{ duration: reducedMotion ? 0 : 0.4, delay: reducedMotion ? 0 : index * 0.07 }}
+            >
+              <span className="ws-safety-card__mark" aria-hidden="true">✓</span>
+              <p>{text}</p>
             </motion.article>
           ))}
         </div>

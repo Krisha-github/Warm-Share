@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useMotionValue, useReducedMotion, useSpring, useTransform } from 'framer-motion';
 import { api } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 
 const WeatherMap = lazy(() => import('../components/maps/WeatherMap.jsx'));
@@ -51,6 +52,7 @@ function batchStatus(status) {
 }
 
 export default function AdminPage() {
+  const { isDemo } = useAuth();
   const toast = useToast();
   const [summary, setSummary] = useState(null);
   const [batch, setBatch] = useState(null);
@@ -128,7 +130,7 @@ export default function AdminPage() {
         ? { ...current, latestBatchId: proposal.batchId }
         : current);
       setRunStep(ALLOCATION_STEPS.length - 1);
-      toast('Allocation proposal is ready for review.', 'success');
+      toast(isDemo ? 'Saved in demo, nothing is sent' : 'Allocation proposal is ready for review.', 'success');
     } catch (requestError) {
       window.clearInterval(progressTimer.current);
       setRunStep(-1);
@@ -148,7 +150,7 @@ export default function AdminPage() {
         status: batchStatus(approved.status ?? 'approved'),
       }));
       approvalDialog.current?.close();
-      toast('Allocation approved and deliveries created.', 'success');
+      toast(isDemo ? 'Saved in demo, nothing is sent' : 'Allocation approved and deliveries created.', 'success');
     } catch (requestError) {
       toast(requestError.message || 'Allocation could not be approved.', 'error');
     } finally {
@@ -184,7 +186,9 @@ export default function AdminPage() {
             ngo: item.ngo,
           }
         : item));
-      toast(nextStatus === 'DISPATCHED' ? 'Delivery marked dispatched.' : 'Delivery marked delivered.', 'success');
+      toast(isDemo
+        ? 'Saved in demo, nothing is sent'
+        : nextStatus === 'DISPATCHED' ? 'Delivery marked dispatched.' : 'Delivery marked delivered.', 'success');
     } catch (requestError) {
       setDrawerError(requestError.message || 'Delivery status could not be updated.');
     } finally {

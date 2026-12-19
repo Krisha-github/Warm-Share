@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
 import FloatingField from '../ui/FloatingField';
@@ -12,7 +12,8 @@ const ROLE_HOME = {
   WarehouseOperator: '/warehouse',
 };
 
-const ROLES = ['Donor', 'NGO', 'Admin', 'WarehouseOperator'];
+const DEMO_ROLES = ['Donor', 'NGO', 'Admin'];
+const LOCAL_ROLES = [...DEMO_ROLES, 'WarehouseOperator'];
 
 function safeAuthMessage(error) {
   const message = typeof error?.message === 'string' ? error.message : '';
@@ -24,20 +25,22 @@ function safeAuthMessage(error) {
 
 export default function LoginPage() {
   const {
-    USE_MOCK,
+    loading,
+    demoEnabled,
+    localMockMode,
+    cognitoConfigured,
     signIn,
     signUpDonor,
     confirmSignUp,
     requestPasswordReset,
     confirmPasswordReset,
-    mockLogin,
+    startDemoSession,
   } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const reducedMotion = useReducedMotion();
   const [mode, setMode] = useState(searchParams.get('signup') === 'donor' ? 'signup' : 'signin');
-  const [mockRole, setMockRole] = useState('Donor');
   const [form, setForm] = useState({
     email: '',
     password: '',
@@ -47,7 +50,19 @@ export default function LoginPage() {
   });
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
+  const [demoError, setDemoError] = useState('');
   const [busy, setBusy] = useState(false);
+  const demoSection = useRef(null);
+  const demoRoles = localMockMode && !demoEnabled ? LOCAL_ROLES : DEMO_ROLES;
+
+  useEffect(() => {
+    if (searchParams.get('demo') === 'true') {
+      demoSection.current?.scrollIntoView({
+        block: 'center',
+        behavior: reducedMotion ? 'auto' : 'smooth',
+      });
+    }
+  }, [reducedMotion, searchParams]);
 
   const update = field => event => {
     setForm(current => ({ ...current, [field]: event.target.value }));
@@ -59,9 +74,19 @@ export default function LoginPage() {
     navigate(ROLE_HOME[role] ?? '/', { replace: true });
   };
 
-  const handleMockLogin = () => {
-    mockLogin(mockRole);
-    finishLogin(mockRole);
+  const handleDemoLogin = async role => {
+    setBusy(true);
+    setDemoError('');
+    try {
+      await startDemoSession(role);
+      finishLogin(role);
+    } catch (error) {
+      const message = safeAuthMessage(error);
+      setDemoError(message);
+      toast(message, 'error');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const validateCredentials = () => {
@@ -199,21 +224,15 @@ export default function LoginPage() {
             : 'Sign in to continue your work with Warm Share.'}
         </p>
 
-        {USE_MOCK ? (
-          <div className="ws-mock-login">
-            <p className="ws-mock-note">Preview mode is on. Choose a role to explore the app.</p>
-            <label className="ws-select-field">
-              <span>Preview role</span>
-              <select value={mockRole} onChange={event => setMockRole(event.target.value)}>
-                {ROLES.map(role => <option value={role} key={role}>{role}</option>)}
-              </select>
-            </label>
-            <button type="button" className="ws-button ws-button--butter ws-button--wide" onClick={handleMockLogin}>
-              Mock login as {mockRole}
-            </button>
-          </div>
-        ) : (
-          <>
+        <div className={`ws-auth-options${demoEnabled || localMockMode ? '' : ' ws-auth-options--single'}`}>
+          <section className="ws-auth-section" aria-labelledby="real-auth-heading">
+            <h2 id="real-auth-heading">Sign in or create an account</h2>
+            {!cognitoConfigured ? (
+              <p className="ws-mock-note" role="status">
+                Sign-in isn't configured on this deployment, please use the demo
+              </p>
+            ) : (
+              <>
             {mode === 'signin' && (
               <form className="ws-form" onSubmit={submitSignIn} noValidate>
                 <FloatingField
@@ -313,8 +332,31 @@ export default function LoginPage() {
                 </button>
               </form>
             )}
-          </>
-        )}
+              </>
+            )}
+          </section>
+
+          {(demoEnabled || localMockMode) && (
+            <section className="ws-demo-section" ref={demoSection} id="demo-sessions" aria-labelledby="demo-heading">
+              <h2 id="demo-heading">Explore the demo</h2>
+              <p className="ws-mock-note">Demo uses sample data only. No real accounts or data.</p>
+              <div className="ws-demo-buttons">
+                {demoRoles.map(role => (
+                  <button
+                    type="button"
+                    className="ws-button ws-button--butter ws-button--wide"
+                    key={role}
+                    onClick={() => handleDemoLogin(role)}
+                    disabled={busy || loading}
+                  >
+                    Try the demo as {role}
+                  </button>
+                ))}
+              </div>
+              {demoError && <p className="ws-form-error" role="alert">{demoError}</p>}
+            </section>
+          )}
+        </div>
       </section>
       <motion.p
         className="ws-auth-footer"

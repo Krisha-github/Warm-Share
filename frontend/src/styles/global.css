@@ -60,3 +60,7 @@ img, svg { display: block; }
 
 /* ── Selection ───────────────────────────────────────── */
 ::selection { background: var(--butter-300); color: var(--indigo-900); }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}

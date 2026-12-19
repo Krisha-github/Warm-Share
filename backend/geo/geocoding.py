@@ -1,11 +1,14 @@
-import os
+import logging
 import requests
+from config import require_env, ExternalServiceError
+
+logger = logging.getLogger(__name__)
 
 GEOAPIFY_URL = "https://api.geoapify.com/v1/geocode/search"
 
 
 def geocode_address(address: dict) -> dict | None:
-    api_key = os.environ.get("GEOAPIFY_API_KEY", "")
+    api_key = require_env("GEOAPIFY_API_KEY")
     parts = [
         address.get("street", ""),
         address.get("locality", ""),
@@ -17,12 +20,19 @@ def geocode_address(address: dict) -> dict | None:
     ]
     query = ", ".join(p.strip() for p in parts if p and p.strip())
 
-    resp = requests.get(
-        GEOAPIFY_URL,
-        params={"text": query, "apiKey": api_key, "limit": 1, "format": "json"},
-        timeout=10,
-    )
-    resp.raise_for_status()
+    try:
+        resp = requests.get(
+            GEOAPIFY_URL,
+            params={"text": query, "apiKey": api_key, "limit": 1, "format": "json"},
+            timeout=10,
+        )
+        resp.raise_for_status()
+    except requests.RequestException as exc:
+        # Log the full exception server-side (contains URL+key) but never
+        # propagate it to the client.
+        logger.exception("Geocoding service error for query %r", query)
+        raise ExternalServiceError("Geocoding service unavailable") from exc
+
     results = resp.json().get("results", [])
     if not results:
         return None

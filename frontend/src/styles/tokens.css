@@ -1,71 +1,124 @@
-@import url('https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&family=Inter:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,700;12..96,800&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,400&display=swap');
 
 :root {
-  /* Palette */
-  --clr-navy: #0f1f3d;
-  --clr-navy-mid: #1a3260;
-  --clr-navy-light: #243d73;
-  --clr-amber: #f59e0b;
-  --clr-amber-light: #fbbf24;
-  --clr-cream: #fdf8f0;
-  --clr-cream-dark: #f0e8d8;
-  --clr-blue-cold: #3b82f6;
-  --clr-blue-cold-light: #93c5fd;
-  --clr-success: #10b981;
-  --clr-warning: #f59e0b;
-  --clr-danger: #ef4444;
-  --clr-text: #1a1a2e;
-  --clr-text-muted: #64748b;
-  --clr-border: #e2e8f0;
+  /* ── Ivory (page backgrounds) ───────────────────────── */
+  --ivory-50:  #FFFDF6;
+  --ivory-100: #FBF7EA;
+  --ivory-200: #F3ECD6;
 
-  /* Surfaces */
-  --surface-1: #ffffff;
-  --surface-2: var(--clr-cream);
-  --surface-3: var(--clr-cream-dark);
+  /* ── Butter yellow (warmth, CTAs, highlights) ────────── */
+  --butter-200: #FCEFB4;
+  --butter-300: #F9E48A;
+  --butter-400: #F4D35E;
+  --butter-500: #E9BE2E;
 
-  /* Typography */
-  --font-heading: 'Sora', sans-serif;
-  --font-body: 'Inter', sans-serif;
-  --text-xs: 0.75rem;
-  --text-sm: 0.875rem;
-  --text-base: 1rem;
-  --text-lg: 1.125rem;
-  --text-xl: 1.25rem;
-  --text-2xl: 1.5rem;
-  --text-3xl: 1.875rem;
+  /* ── Aura indigo (brand, text, depth) ───────────────── */
+  --indigo-100: #E4E2FB;
+  --indigo-200: #CBC7F7;
+  --indigo-300: #A9A4F2;
+  --indigo-500: #6C63E6;
+  --indigo-600: #4F46C8;
+  --indigo-700: #3B33A0;
+  --indigo-800: #2A2470;
+  --indigo-900: #1B1747;
 
-  /* Spacing */
-  --space-1: 0.25rem; --space-2: 0.5rem; --space-3: 0.75rem;
-  --space-4: 1rem; --space-5: 1.25rem; --space-6: 1.5rem;
-  --space-8: 2rem; --space-10: 2.5rem; --space-12: 3rem;
+  /* ── Weather blues (map only) ────────────────────────── */
+  --wx-1: #BFE3FF;
+  --wx-2: #5DA9F5;
+  --wx-3: #2563EB;
+  --wx-4: #1E3A8A;
+  --wx-5: #0B1B4D;
 
-  /* Shape */
-  --radius-sm: 6px; --radius-md: 10px; --radius-lg: 16px; --radius-full: 9999px;
+  /* ── Semantic ────────────────────────────────────────── */
+  --ok:     #2F9E6B;
+  --warn:   #E9BE2E;
+  --danger: #D6455D;
 
-  /* Shadows */
-  --shadow-sm: 0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.04);
-  --shadow-md: 0 4px 12px rgba(0,0,0,0.10), 0 2px 4px rgba(0,0,0,0.06);
-  --shadow-lg: 0 10px 30px rgba(0,0,0,0.12), 0 4px 8px rgba(0,0,0,0.06);
+  /* ── Typography ──────────────────────────────────────── */
+  --font-display: 'Bricolage Grotesque', sans-serif;
+  --font-body:    'DM Sans', sans-serif;
 
-  /* Transitions */
-  --transition-fast: 150ms ease;
-  --transition-base: 250ms ease;
+  --text-xs:   clamp(0.7rem,  1.5vw, 0.75rem);
+  --text-sm:   clamp(0.8rem,  1.8vw, 0.875rem);
+  --text-base: clamp(0.9rem,  2vw,   1rem);
+  --text-lg:   clamp(1rem,    2.2vw, 1.125rem);
+  --text-xl:   clamp(1.1rem,  2.5vw, 1.25rem);
+  --text-2xl:  clamp(1.3rem,  3vw,   1.5rem);
+  --text-3xl:  clamp(1.6rem,  4vw,   1.875rem);
+  --text-4xl:  clamp(2rem,    5vw,   2.5rem);
+  --text-5xl:  clamp(2.4rem,  6vw,   3.5rem);
 
-  /* Sidebar */
+  /* ── Spacing ─────────────────────────────────────────── */
+  --space-1:  0.25rem;
+  --space-2:  0.5rem;
+  --space-3:  0.75rem;
+  --space-4:  1rem;
+  --space-5:  1.25rem;
+  --space-6:  1.5rem;
+  --space-8:  2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+
+  /* ── Shape ───────────────────────────────────────────── */
+  --radius-sm:   8px;
+  --radius-md:   14px;
+  --radius-lg:   20px;
+  --radius-xl:   28px;
+  --radius-full: 9999px;
+
+  /* ── Shadows ─────────────────────────────────────────── */
+  --shadow-xs: 0 1px 3px rgba(27,23,71,0.06);
+  --shadow-sm: 0 2px 8px rgba(27,23,71,0.08), 0 1px 2px rgba(27,23,71,0.04);
+  --shadow-md: 0 4px 20px rgba(27,23,71,0.10), 0 2px 6px rgba(27,23,71,0.06);
+  --shadow-lg: 0 12px 40px rgba(27,23,71,0.14), 0 4px 10px rgba(27,23,71,0.08);
+  --shadow-xl: 0 24px 60px rgba(27,23,71,0.18);
+
+  /* Indigo-tinted card shadow */
+  --shadow-card: 0 2px 12px rgba(108,99,230,0.08), 0 1px 3px rgba(27,23,71,0.06);
+
+  /* ── Transitions ─────────────────────────────────────── */
+  --t-fast: 150ms ease;
+  --t-base: 240ms ease;
+  --t-slow: 400ms ease;
+
+  /* ── Semantic aliases ────────────────────────────────── */
+  --bg:          var(--ivory-50);
+  --bg-subtle:   var(--ivory-100);
+  --bg-muted:    var(--ivory-200);
+  --text-primary:   var(--indigo-900);
+  --text-secondary: #4A4580;
+  --text-muted:     #7A76A8;
+  --border:         rgba(108,99,230,0.14);
+  --border-strong:  rgba(108,99,230,0.28);
+
+  /* surfaces */
+  --surface:       #FFFFFF;
+  --surface-raised: var(--ivory-100);
+
+  /* ── Layout ──────────────────────────────────────────── */
   --sidebar-w: 240px;
 }
 
+/* ── Dark theme ──────────────────────────────────────── */
 [data-theme="dark"] {
-  --clr-text: #e2e8f0;
-  --clr-text-muted: #94a3b8;
-  --clr-border: #334155;
-  --surface-1: #1e293b;
-  --surface-2: #0f172a;
-  --surface-3: #1e293b;
-  --clr-cream: #1e293b;
-  --clr-cream-dark: #0f172a;
+  --bg:          var(--indigo-900);
+  --bg-subtle:   var(--indigo-800);
+  --bg-muted:    #221E5F;
+  --text-primary:    #F0EFF9;
+  --text-secondary:  #C4C1F0;
+  --text-muted:      #8884C0;
+  --border:          rgba(169,164,242,0.15);
+  --border-strong:   rgba(169,164,242,0.30);
+  --surface:         var(--indigo-800);
+  --surface-raised:  #221E5F;
+  --shadow-card:     0 2px 12px rgba(0,0,0,0.3), 0 1px 3px rgba(0,0,0,0.2);
 }
 
+/* ── Reduced motion ──────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

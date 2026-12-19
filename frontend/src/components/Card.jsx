@@ -1,6 +1,6 @@
-export default function Card({ children, className = '', style }) {
+export default function Card({ children, className = '', style, glass }) {
   return (
-    <div className={`card ${className}`} style={style}>
+    <div className={`card${glass ? ' card--glass' : ''} ${className}`} style={style}>
       {children}
     </div>
   );

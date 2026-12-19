@@ -9,13 +9,14 @@ export function ToastProvider({ children }) {
   const push = useCallback((msg, type = 'success') => {
     const id = ++_id;
     setToasts(t => [...t, { id, msg, type }]);
-    setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 3500);
+    setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 3800);
   }, []);
 
   return (
     <ToastCtx.Provider value={push}>
       {children}
-      <div className="toast-stack">
+      {/* aria-live so screen readers announce toasts */}
+      <div className="toast-stack" role="status" aria-live="polite" aria-atomic="false">
         {toasts.map(t => (
           <div key={t.id} className={`toast toast--${t.type}`}>{t.msg}</div>
         ))}
@@ -24,4 +25,8 @@ export function ToastProvider({ children }) {
   );
 }
 
-export const useToast = () => useContext(ToastCtx);
+export function useToast() {
+  const ctx = useContext(ToastCtx);
+  if (!ctx) throw new Error('useToast must be inside <ToastProvider>');
+  return ctx;
+}

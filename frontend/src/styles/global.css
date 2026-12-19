@@ -1,32 +1,62 @@
 @import './tokens.css';
 
+/* ── Reset ───────────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
-html { font-size: 16px; }
-
+html { font-size: 16px; scroll-behavior: smooth; }
 body {
   font-family: var(--font-body);
-  color: var(--clr-text);
-  background: var(--surface-2);
+  color: var(--text-primary);
+  background: var(--bg);
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  min-height: 100dvh;
 }
-
 h1, h2, h3, h4, h5, h6 {
-  font-family: var(--font-heading);
-  line-height: 1.25;
-  color: var(--clr-text);
+  font-family: var(--font-display);
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+a { color: inherit; text-decoration: none; }
+button { cursor: pointer; font-family: var(--font-body); border: none; }
+input, select, textarea { font-family: var(--font-body); }
+img, svg { display: block; }
+
+/* ── Scrollbar ───────────────────────────────────────── */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--indigo-300); }
+
+/* ── Aura blobs (decorative, pointer-events: none) ───── */
+.aura-blob {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(80px);
+  pointer-events: none;
+  opacity: 0.45;
+  animation: aura-drift 20s ease-in-out infinite alternate;
+}
+.aura-blob--1 { background: var(--indigo-300); width: 400px; height: 400px; animation-duration: 22s; }
+.aura-blob--2 { background: var(--butter-400); width: 320px; height: 320px; animation-duration: 28s; animation-delay: -8s; }
+.aura-blob--3 { background: var(--indigo-500); width: 240px; height: 240px; animation-duration: 18s; animation-delay: -14s; }
+
+@keyframes aura-drift {
+  0%   { transform: translate(0, 0) scale(1); }
+  33%  { transform: translate(30px, -20px) scale(1.05); }
+  66%  { transform: translate(-20px, 30px) scale(0.97); }
+  100% { transform: translate(10px, -10px) scale(1.02); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .aura-blob { animation: none; }
 }
 
-a { color: inherit; text-decoration: none; }
-button { cursor: pointer; font-family: var(--font-body); }
-input, select, textarea { font-family: var(--font-body); }
+/* ── Focus ring ──────────────────────────────────────── */
+:focus-visible {
+  outline: 2.5px solid var(--indigo-500);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
 
-/* Scrollbar */
-::-webkit-scrollbar { width: 6px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--clr-border); border-radius: 3px; }
-
-/* Page transition */
-.page-enter { opacity: 0; transform: translateY(8px); }
-.page-enter-active { opacity: 1; transform: translateY(0); transition: opacity var(--transition-base), transform var(--transition-base); }
+/* ── Selection ───────────────────────────────────────── */
+::selection { background: var(--butter-300); color: var(--indigo-900); }

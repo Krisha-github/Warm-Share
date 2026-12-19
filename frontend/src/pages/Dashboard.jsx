@@ -1,133 +1,127 @@
 import { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
+import { mockWeather } from '../mock/data';
 import StatTile from '../components/StatTile';
 import WeatherBanner from '../components/WeatherBanner';
 import StatusChip from '../components/StatusChip';
 import Card from '../components/Card';
-import Skeleton, { SkeletonCard } from '../components/Skeleton';
+import { SkeletonCard } from '../components/Skeleton';
 import EmptyState from '../components/EmptyState';
 
-const RESOURCE_LABELS = {
-  blankets:    '🧣 Blankets',
-  warmClothes: '🧥 Warm Clothes',
-  tarpaulin:   '⛺ Tarpaulin',
+const RESOURCE_LABEL = {
+  blankets:'🧣 Blankets', warm_clothes:'🧥 Warm Clothes', tarpaulin_sheets:'⛺ Tarpaulin',
+  warmClothes:'🧥 Warm Clothes', tarpaulin:'⛺ Tarpaulin',
 };
+
+const container = { hidden:{}, show:{ transition:{ staggerChildren:0.07 } } };
+const item      = { hidden:{ opacity:0, y:16 }, show:{ opacity:1, y:0, transition:{ duration:0.35 } } };
 
 export default function Dashboard() {
   const { role } = useAuth();
   const [donations, setDonations] = useState(null);
-  const [requests, setRequests] = useState(null);
-  const [impact, setImpact] = useState(null);
+  const [requests,  setRequests]  = useState(null);
+  const [summary,   setSummary]   = useState(null);
 
   useEffect(() => {
-    api.getDonations().then(setDonations);
-    api.getRequests().then(setRequests);
-    api.getImpact().then(setImpact);
+    api.getDonations().then(setDonations).catch(() => setDonations([]));
+    api.getRequests().then(setRequests).catch(() => setRequests([]));
+    api.getSummary().then(setSummary).catch(() => setSummary({}));
   }, []);
 
-  const loading = !donations || !requests || !impact;
+  const loading = !donations || !requests || !summary;
 
-  const totalItems = (d) =>
-    Object.values(d.items || {}).reduce((s, v) => s + v, 0);
+  // ── Stat computation ──────────────────────────────────────────────────
+  const totalItems = d =>
+    d.items ? Object.values(d.items).reduce((s,v)=>s+v,0) : (d.pledgedQty ?? 0);
 
   const donorStats = donations ? [
-    { label: 'My Pledges',    value: donations.length,                                                                             icon: '📦', accent: 'var(--clr-amber)'     },
-    { label: 'Items Pledged', value: donations.reduce((s, d) => s + totalItems(d), 0),                                            icon: '🧣', accent: 'var(--clr-blue-cold)' },
-    { label: 'Confirmed',     value: donations.filter(d => ['confirmed','received','allocated','delivered'].includes(d.status)).length, icon: '✅', accent: 'var(--clr-success)'   },
-    { label: 'Delivered',     value: donations.filter(d => d.status === 'delivered').length,                                      icon: '🚚', accent: '#6d28d9'              },
+    { label:'My Pledges',  value:donations.length,                                           icon:'📦', accent:'var(--butter-400)' },
+    { label:'Items Pledged',value:donations.reduce((s,d)=>s+totalItems(d),0),               icon:'🧣', accent:'var(--indigo-300)' },
+    { label:'In Progress', value:donations.filter(d=>['confirmed','received','allocated'].includes(d.status)).length, icon:'✅', accent:'#2F9E6B' },
+    { label:'Delivered',   value:donations.filter(d=>d.status==='delivered').length,         icon:'🚚', accent:'var(--indigo-500)' },
   ] : [];
 
   const ngoStats = requests ? [
-    { label: 'Open Requests',   value: requests.filter(r => r.status === 'open').length,              icon: '📋', accent: 'var(--clr-amber)'     },
-    { label: 'Items Requested', value: requests.reduce((s, r) => s + r.required, 0),                 icon: '📦', accent: 'var(--clr-blue-cold)' },
-    { label: 'People Affected', value: requests.reduce((s, r) => s + r.peopleAffected, 0),           icon: '👥', accent: 'var(--clr-danger)'     },
-    { label: 'High Urgency',    value: requests.filter(r => r.urgency === 'high').length,             icon: '🚨', accent: 'var(--clr-danger)'     },
+    { label:'Open Requests', value:requests.filter(r=>r.status==='open').length,                     icon:'📋', accent:'var(--butter-400)' },
+    { label:'Items Needed',  value:requests.reduce((s,r)=>s+r.required,0),                           icon:'📦', accent:'var(--indigo-300)' },
+    { label:'People Affected',value:requests.reduce((s,r)=>s+(r.peopleAffected??0),0).toLocaleString(),icon:'👥', accent:'var(--danger)' },
+    { label:'High Urgency',  value:requests.filter(r=>r.urgency==='high').length,                    icon:'🚨', accent:'var(--danger)' },
   ] : [];
 
-  const adminStats = donations && requests ? [
-    { label: 'Total Donations',  value: donations.length,                                                                                                       icon: '📦', accent: 'var(--clr-amber)'     },
-    { label: 'Items Available',  value: donations.filter(d => ['confirmed','received'].includes(d.status)).reduce((s, d) => s + totalItems(d), 0),              icon: '✅', accent: 'var(--clr-success)'   },
-    { label: 'Open Requests',    value: requests.length,                                                                                                        icon: '📋', accent: 'var(--clr-blue-cold)' },
-    { label: 'Unmet Demand',     value: requests.reduce((s, r) => s + r.required, 0),                                                                          icon: '⚠️', accent: 'var(--clr-danger)'     },
+  const adminStats = summary ? [
+    { label:'Donors',       value: summary.donorsApplied ?? donations?.length ?? 0,          icon:'🤲', accent:'var(--butter-400)' },
+    { label:'NGOs',         value: summary.ngosApplied ?? 0,                                 icon:'🏥', accent:'var(--indigo-300)' },
+    { label:'Open Requests',value: requests?.filter(r=>r.status==='open').length ?? 0,       icon:'📋', accent:'var(--danger)' },
+    { label:'Blankets Available', value:(summary.stockByResource?.blankets ?? summary.totalBlankets ?? 0), icon:'🧣', accent:'#2F9E6B' },
   ] : [];
 
-  const stats =
-    role === 'donor' ? donorStats :
-    role === 'ngo'   ? ngoStats   :
-    adminStats;
+  const stats = role==='donor' ? donorStats : role==='ngo' ? ngoStats : adminStats;
+
+  const TITLES = {
+    donor:'My Dashboard', ngo:'NGO Dashboard', admin:'Admin Dashboard',
+  };
+  const SUBTITLES = {
+    donor:'Track your pledges and see your impact.',
+    ngo:'Your requests, allocations, and weather alerts.',
+    admin:'Platform-wide supply, demand, and operations.',
+  };
 
   return (
-    <div>
+    <motion.div initial={{ opacity:0 }} animate={{ opacity:1 }} transition={{ duration:0.3 }}>
       <div className="page-header">
-        <h1>
-          {role === 'donor' ? 'My Dashboard' :
-           role === 'ngo'   ? 'NGO Dashboard' :
-           'Admin Dashboard'}
-        </h1>
-        <p>
-          {role === 'donor' ? 'Track your pledges and see the impact.' :
-           role === 'ngo'   ? 'Your requests, allocations, and weather alerts.' :
-           'Platform-wide supply, demand, and operations.'}
-        </p>
+        <h1>{TITLES[role]}</h1>
+        <p>{SUBTITLES[role]}</p>
       </div>
 
-      {role !== 'donor' && <WeatherBanner />}
+      {role !== 'donor' && <WeatherBanner alerts={mockWeather.alerts} />}
 
       {loading ? (
-        <div className="stat-grid">
-          {[1, 2, 3, 4].map(i => <SkeletonCard key={i} />)}
-        </div>
+        <div className="stat-grid">{[1,2,3,4].map(i=><SkeletonCard key={i}/>)}</div>
       ) : (
-        <div className="stat-grid">
-          {stats.map((s, i) => <StatTile key={i} {...s} />)}
-        </div>
+        <motion.div className="stat-grid" variants={container} initial="hidden" animate="show">
+          {stats.map((s,i) => (
+            <motion.div key={i} variants={item}>
+              <StatTile {...s} />
+            </motion.div>
+          ))}
+        </motion.div>
       )}
 
       <div className="row">
-        {/* Recent Donations */}
+        {/* Recent donations */}
         <Card>
           <div className="card__header">
             <span className="card__title">
-              {role === 'donor' ? 'My Recent Pledges' : 'Recent Donations'}
+              {role==='donor' ? 'My Recent Pledges' : 'Recent Donations'}
             </span>
           </div>
-          {loading ? (
-            <>
-              <Skeleton width="100%" height="2.5rem" />
-              <Skeleton width="100%" height="2.5rem" />
-              <Skeleton width="80%"  height="2.5rem" />
-            </>
+          {!donations ? (
+            <><SkeletonCard/><SkeletonCard/></>
           ) : donations.length === 0 ? (
-            <EmptyState
-              icon="📭"
-              title="No pledges yet"
-              message="Submit your first pledge from the Marketplace."
-            />
+            <EmptyState icon="📭" title="No pledges yet" message="Submit your first pledge from the Marketplace." />
           ) : (
             <div className="table-wrap">
               <table>
-                <thead>
-                  <tr>
-                    <th>Donor</th>
-                    <th>Items</th>
-                    <th>Status</th>
-                    <th>Date</th>
-                  </tr>
-                </thead>
+                <thead><tr>
+                  <th>Donor</th><th>Items</th><th>Status</th><th>Date</th>
+                </tr></thead>
                 <tbody>
-                  {donations.slice(0, 5).map(d => (
+                  {donations.slice(0,6).map(d => (
                     <tr key={d.donationId}>
-                      <td>{d.donorName || d.donorId}</td>
-                      <td style={{ fontSize: 'var(--text-xs)', color: 'var(--clr-text-muted)' }}>
-                        {Object.entries(d.items)
-                          .map(([k, v]) => `${v} ${RESOURCE_LABELS[k] || k}`)
-                          .join(', ')}
+                      <td style={{fontWeight:500}}>{d.donorName || d.donorId}</td>
+                      <td className="text-muted text-sm">
+                        {d.items
+                          ? Object.entries(d.items)
+                              .filter(([,v])=>v>0)
+                              .map(([k,v])=>`${v} ${RESOURCE_LABEL[k]||k}`)
+                              .join(', ')
+                          : `${d.pledgedQty} ${RESOURCE_LABEL[d.resource]||d.resource}`
+                        }
                       </td>
-                      <td><StatusChip status={d.status} /></td>
-                      <td style={{ color: 'var(--clr-text-muted)' }}>
-                        {new Date(d.createdAt).toLocaleDateString()}
-                      </td>
+                      <td><StatusChip status={d.status}/></td>
+                      <td className="text-muted text-sm">{new Date(d.createdAt).toLocaleDateString()}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -136,61 +130,51 @@ export default function Dashboard() {
           )}
         </Card>
 
-        {/* Impact panel — donors */}
-        {role === 'donor' && impact && (
+        {/* Impact / requests panel */}
+        {role === 'donor' && summary && (
           <Card className="impact-panel">
-            <div className="card__header">
-              <span className="card__title">Platform Impact</span>
-            </div>
-            <div>
-              {[
-                { label: 'People Reached',           value: impact.peopleReached.toLocaleString() },
-                { label: 'NGOs Served',              value: impact.ngosServed },
-                { label: 'Blankets Distributed',     value: impact.totalBlankets },
-                { label: 'Warm Clothes Distributed', value: impact.totalWarmClothes },
-                { label: 'Tarpaulins Distributed',   value: impact.totalTarpaulin },
-                { label: 'Deliveries Completed',     value: impact.deliveriesCompleted },
-              ].map(r => (
-                <div key={r.label} className="impact-row">
-                  <span className="impact-row__label">{r.label}</span>
-                  <span className="impact-row__value">{r.value}</span>
-                </div>
-              ))}
-            </div>
+            <div className="card__header"><span className="card__title">Platform Impact</span></div>
+            {[
+              { label:'People Reached',          value:(summary.peopleReached ?? 0).toLocaleString() },
+              { label:'NGOs Served',              value: summary.ngosServed ?? 0 },
+              { label:'Blankets Distributed',     value: summary.totalBlankets ?? 0 },
+              { label:'Warm Clothes Distributed', value: summary.totalWarmClothes ?? 0 },
+              { label:'Tarpaulins Distributed',   value: summary.totalTarpaulin ?? 0 },
+              { label:'Deliveries Completed',     value: summary.deliveriesCompleted ?? 0 },
+            ].map(r => (
+              <div key={r.label} className="impact-row">
+                <span className="impact-row__label">{r.label}</span>
+                <span className="impact-row__value">{r.value}</span>
+              </div>
+            ))}
           </Card>
         )}
 
-        {/* Requests panel — ngo / admin */}
-        {(role === 'ngo' || role === 'admin') && requests && (
+        {(role==='ngo' || role==='admin') && requests && (
           <Card>
-            <div className="card__header">
-              <span className="card__title">Recent Requests</span>
-            </div>
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>NGO</th>
-                    <th>Resource</th>
-                    <th>Needed</th>
-                    <th>Urgency</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {requests.slice(0, 5).map(r => (
-                    <tr key={r.requestId}>
-                      <td>{r.ngoName}</td>
-                      <td>{RESOURCE_LABELS[r.resource] || r.resource}</td>
-                      <td>{r.required}</td>
-                      <td><StatusChip status={r.urgency} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <div className="card__header"><span className="card__title">Recent Requests</span></div>
+            {requests.length === 0 ? (
+              <EmptyState icon="📋" title="No requests yet"/>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>NGO</th><th>Resource</th><th>Needed</th><th>Urgency</th></tr></thead>
+                  <tbody>
+                    {requests.slice(0,6).map(r=>(
+                      <tr key={r.requestId}>
+                        <td style={{fontWeight:500}}>{r.ngoName}</td>
+                        <td>{RESOURCE_LABEL[r.resource]||r.resource}</td>
+                        <td>{r.required}</td>
+                        <td><StatusChip status={r.urgency}/></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </Card>
         )}
       </div>
-    </div>
+    </motion.div>
   );
 }

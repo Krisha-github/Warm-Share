@@ -79,7 +79,7 @@ function _urgencyFromPriority(score) {
 export function adaptAllocation(a) {
   return {
     batchId:    a.batch_id  ?? a.batchId  ?? '',
-    status:     (a.status ?? 'proposed').toLowerCase().replace('_', '-'),
+    status:     (a.status ?? 'proposed').toLowerCase().replace(/_/g, '-'),
     createdAt:  a.created_at ?? a.createdAt ?? '',
     allocations: (a.allocations ?? []).map(adaptAllocRow),
     unmetDemand: (a.unmet_demand ?? a.unmetDemand ?? []).map(adaptUnmet),
@@ -98,13 +98,14 @@ export function adaptAllocRow(r) {
     priorityScore: r.priority_score ?? 0,
     priority:      r.priority       ?? _urgencyFromPriority(r.priority_score),
     distanceM:     r.road_distance_meters ?? r.distanceM ?? 0,
-    estimated:     r.estimated      ?? false,
+    estimated:     r.estimated ?? r.estimated_distance ?? r.distance_estimated ?? false,
   };
 }
 
 export function adaptUnmet(u) {
   return {
     ngoId:        u.ngo_id   ?? u.ngoId   ?? '',
+    ngoName:      u.ngo_name ?? u.ngoName ?? '',
     resource:     u.resource ?? '',
     quantity:     u.quantity ?? 0,
     manualReview: u.manual_review ?? false,
@@ -114,13 +115,27 @@ export function adaptUnmet(u) {
 // ── Deliveries ─────────────────────────────────────────────────────────────
 
 export function adaptDelivery(d) {
+  const warehouse = d.warehouse ?? null;
+  const ngo = d.ngo ?? null;
   return {
     deliveryId:    d.delivery_id  ?? d.deliveryId    ?? '',
     batchId:       d.batch_id     ?? d.batchId       ?? '',
-    warehouseId:   d.warehouse_id ?? d.warehouseId   ?? '',
-    warehouseName: d.warehouse_name ?? d.warehouseName ?? '',
-    ngoId:         d.ngo_id       ?? d.ngoId         ?? '',
-    ngoName:       d.ngo_name     ?? d.ngoName       ?? '',
+    warehouseId:   d.warehouse_id ?? d.warehouseId   ?? warehouse?.id ?? '',
+    warehouseName: d.warehouse_name ?? d.warehouseName ?? warehouse?.name ?? '',
+    warehouse: warehouse ? {
+      id: warehouse.id ?? d.warehouse_id ?? '',
+      name: warehouse.name ?? d.warehouse_name ?? '',
+      lat: warehouse.lat ?? warehouse.latitude ?? null,
+      lng: warehouse.lon ?? warehouse.longitude ?? warehouse.lng ?? null,
+    } : null,
+    ngoId:         d.ngo_id       ?? d.ngoId       ?? ngo?.id ?? '',
+    ngoName:       d.ngo_name     ?? d.ngoName     ?? ngo?.name ?? '',
+    ngo: ngo ? {
+      id: ngo.id ?? d.ngo_id ?? '',
+      name: ngo.name ?? d.ngo_name ?? '',
+      lat: ngo.lat ?? ngo.latitude ?? null,
+      lng: ngo.lon ?? ngo.longitude ?? ngo.lng ?? null,
+    } : null,
     resource:      d.resource     ?? '',
     quantity:      d.quantity     ?? 0,
     status:        _deliveryStatus(d.status),
@@ -128,6 +143,7 @@ export function adaptDelivery(d) {
     assignedAt:    d.created_at   ?? d.assignedAt    ?? '',
     dispatchedAt:  d.dispatched_at ?? d.dispatchedAt ?? null,
     deliveredAt:   d.delivered_at  ?? d.deliveredAt  ?? null,
+    createdAt:     d.created_at    ?? d.createdAt    ?? null,
   };
 }
 
@@ -193,6 +209,8 @@ export function adaptSummary(s) {
     byResource:     s.donations_by_resource  ?? {},
     stockByResource: s.warehouse_stock_by_resource ?? {},
     demandByResource: s.demand_by_resource ?? {},
+    suppliedByResource: s.supplied_by_resource ?? s.suppliedByResource ?? {},
+    latestBatchId: s.latest_batch_id ?? s.latestBatchId ?? '',
     // legacy mock shape
     totalBlankets:  s.totalBlankets   ?? 0,
     totalWarmClothes: s.totalWarmClothes ?? 0,

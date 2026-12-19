@@ -13,6 +13,7 @@ import {
   mockDeliveries,
   mockWeather,
   mockNGOs,
+  mockWarehouses,
   mockSummary,
 } from '../mock/data';
 
@@ -32,6 +33,8 @@ const BASE_URL  = import.meta.env.VITE_API_URL ?? '';
 const mockCreatedDonations = [];
 const mockCreatedRequests = [];
 const mockDeliveryStatuses = new Map();
+const mockGeneratedDeliveries = [];
+let mockLatestAllocation = mockAllocation;
 let mockNgoProfile = {
   ngo_id: 'n1',
   name: 'Guwahati Relief Trust',
@@ -55,6 +58,13 @@ function saveMockNGOProfile(body) {
     district: address?.district ?? '',
     ngo_id: 'n1',
   };
+}
+
+function listMockDeliveries() {
+  return [...mockDeliveries, ...mockGeneratedDeliveries].map(delivery => ({
+    ...delivery,
+    status: mockDeliveryStatuses.get(delivery.delivery_id) ?? delivery.status,
+  }));
 }
 
 // Token holder — set by AuthContext after sign-in, cleared on sign-out.
@@ -177,39 +187,72 @@ export const api = {
   // ── Allocation ────────────────────────────────────────────────────────
   getAllocation: (batchId = 'latest') =>
     USE_MOCK
-      ? delay(adaptAllocation(mockAllocation))
+      ? (() => {
+          const batch = batchId === 'latest'
+            ? mockLatestAllocation
+            : mockLatestAllocation.batch_id === batchId ? mockLatestAllocation : null;
+          return batch
+            ? delay(adaptAllocation(batch))
+            : Promise.reject(new Error('Allocation batch not found'));
+        })()
       : request(batchId === 'latest' ? '/allocation/latest' : `/allocation/${batchId}`)
           .then(adaptAllocation),
 
   runAllocation: () =>
     USE_MOCK
-      ? delay(adaptAllocation({ ...mockAllocation, status: 'PENDING_ADMIN_APPROVAL' }), 1200)
+      ? (() => {
+          mockLatestAllocation = {
+            ...mockAllocation,
+            batch_id: `mock-batch-${Date.now()}`,
+            status: 'PENDING_ADMIN_APPROVAL',
+            created_at: new Date().toISOString(),
+          };
+          return delay(adaptAllocation(mockLatestAllocation), 2100);
+        })()
       : request('/allocation/run', { method: 'POST' }).then(adaptAllocation),
 
   // Phase 3: renamed confirm → approve to match backend contract
   confirmAllocation: (batchId) =>
     USE_MOCK
-      ? delay({ batchId, status: 'approved' })
+      ? (() => {
+          if (mockLatestAllocation.batch_id !== batchId) {
+            return Promise.reject(new Error('Allocation batch not found'));
+          }
+          if (mockLatestAllocation.status === 'APPROVED') {
+            return Promise.reject(new Error('Allocation has already been approved'));
+          }
+          mockLatestAllocation = { ...mockLatestAllocation, status: 'APPROVED' };
+          mockGeneratedDeliveries.push(
+            ...mockLatestAllocation.allocations.map((allocation, index) => ({
+              delivery_id: `${batchId}-delivery-${index + 1}`,
+              batch_id: batchId,
+              warehouse_id: allocation.warehouse_id,
+              warehouse_name: allocation.warehouse_name,
+              ngo_id: allocation.ngo_id,
+              ngo_name: allocation.ngo_name,
+              resource: allocation.resource,
+              quantity: allocation.allocated_quantity,
+              status: 'READY_FOR_DISPATCH',
+              created_at: new Date().toISOString(),
+            })),
+          );
+          return delay({ batch_id: batchId, status: 'APPROVED' });
+        })()
       : request(`/allocation/${batchId}/approve`, { method: 'POST' }),
 
   // ── Deliveries ────────────────────────────────────────────────────────
   getDeliveries: () =>
     USE_MOCK
-      ? delay(mockDeliveries.map(delivery => adaptDelivery({
-          ...delivery,
-          status: mockDeliveryStatuses.get(delivery.delivery_id) ?? delivery.status,
-        })))
+      ? delay(listMockDeliveries().map(adaptDelivery))
       : request('/deliveries').then(list => list.map(adaptDelivery)),
 
   updateDeliveryStatus: (deliveryId, status) =>
     USE_MOCK
       ? (() => {
+          const delivery = listMockDeliveries().find(item => item.delivery_id === deliveryId);
+          if (!delivery) return Promise.reject(new Error('Delivery not found'));
           mockDeliveryStatuses.set(deliveryId, status);
-          return delay(adaptDelivery({
-            ...mockDeliveries.find(delivery => delivery.delivery_id === deliveryId),
-            delivery_id: deliveryId,
-            status,
-          }));
+          return delay(adaptDelivery({ ...delivery, status }));
         })()
       : request(`/deliveries/${deliveryId}`, {
           method: 'PATCH',
@@ -242,7 +285,7 @@ export const api = {
             longitude: ngo.lng ?? 0,
             min_temp_c:    z.condition === 'cold' ? 6  : 22,
             total_rain_mm: z.condition === 'rain' ? 42 : 1,
-            alert_level:   z.condition === 'cold' ? 'HIGH' : z.condition === 'rain' ? 'HIGH' : 'LOW',
+            alert_level:   z.alertLevel ?? (z.condition === 'cold' ? 'HIGH' : z.condition === 'rain' ? 'HIGH' : 'LOW'),
             scores: {
               blankets:          z.condition === 'cold' ? 0.9 : 0.1,
               warm_clothes:      z.condition === 'cold' ? 0.9 : 0.1,
@@ -263,12 +306,35 @@ export const api = {
   // ── Summary (replaces /impact) ────────────────────────────────────────
   getSummary: () =>
     USE_MOCK
-      ? delay(adaptSummary(mockSummary))
+      ? delay(adaptSummary({
+          ...mockSummary,
+          latest_batch_id: mockLatestAllocation.batch_id,
+        }))
       : request('/admin/summary').then(adaptSummary),
 
   // ── Relief feed (live map) ────────────────────────────────────────────
   getReliefFeed: () =>
     USE_MOCK
-      ? delay(mockDeliveries.map(adaptDelivery))
+      ? delay(listMockDeliveries().map(delivery => {
+          const warehouse = mockWarehouses.find(
+            item => item.warehouseId === delivery.warehouse_id,
+          );
+          const ngo = mockNGOs.find(item => item.ngoId === delivery.ngo_id);
+          return adaptDelivery({
+            ...delivery,
+            warehouse: warehouse && {
+              id: warehouse.warehouseId,
+              name: warehouse.name,
+              lat: warehouse.lat,
+              lon: warehouse.lng,
+            },
+            ngo: ngo && {
+              id: ngo.ngoId,
+              name: ngo.name,
+              lat: ngo.lat,
+              lon: ngo.lng,
+            },
+          });
+        }))
       : request('/relief-feed').then(list => list.map(adaptDelivery)),
 };

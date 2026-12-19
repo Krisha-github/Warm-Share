@@ -32,6 +32,7 @@ def solve_resource_allocation(
     ngo_priorities: dict[str, float],
     edge_distances_meters: dict[tuple[str, str], int],
     penalty_b: int | None = None,
+    estimated_edge_pairs: set[tuple[str, str]] | None = None,
 ) -> dict:
     active_ngos = {nid: d for nid, d in ngo_demand.items() if d > 0}
     total_demand = sum(active_ngos.values())
@@ -97,6 +98,8 @@ def solve_resource_allocation(
                     "allocated_quantity": int(qty),
                     "road_distance_meters": int(edge_distances_meters[(wid, nid)]),
                     "priority_score": ngo_priorities.get(nid, 0.0),
+                    "estimated": estimated_edge_pairs is not None
+                    and (wid, nid) in estimated_edge_pairs,
                 })
 
     unmet_demand = []

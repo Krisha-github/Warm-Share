@@ -403,6 +403,7 @@ class DynamoDBDistanceCache:
         distance_meters: int | None,
         duration_seconds: int | None,
         status: str = "SUCCESS",
+        estimated: bool = False,
     ) -> dict:
         item = to_dynamo({
             "route_key": route_key,
@@ -411,6 +412,7 @@ class DynamoDBDistanceCache:
             "distance_meters": distance_meters,
             "duration_seconds": duration_seconds,
             "status": status,
+            "estimated": estimated,
             "calculated_at": datetime.now(timezone.utc).isoformat(),
             "expires_at": int(time.time()) + TTL_SECONDS,
         })

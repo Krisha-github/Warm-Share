@@ -142,7 +142,7 @@ received donations FIFO by warehouse and resource. A second approval returns
 
 Returns deliveries with `delivery_id`, `warehouse` (`id`, `name`, `lat`,
 `lon`), `ngo` (`id`, `name`, `lat`, `lon`), `resource`, `quantity`, `status`,
-`dispatched_at`, and `delivered_at`.
+`created_at`, `dispatched_at`, and `delivered_at`.
 
 ### `GET /deliveries` — Admin, WarehouseOperator, or NGO
 

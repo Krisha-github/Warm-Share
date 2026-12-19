@@ -34,6 +34,7 @@ def get_candidate_warehouses(
 def resolve_edge_distances(
     pairs: list[tuple[dict, dict]],
     distance_cache,
+    estimated_pairs: set[tuple[str, str]] | None = None,
 ) -> dict[tuple[str, str], int]:
     """Returns {(warehouse_id, ngo_id): distance_meters} for routable pairs."""
     distances: dict[tuple[str, str], int] = {}
@@ -47,7 +48,12 @@ def resolve_edge_distances(
         cached = distance_cache.get(key)
         if cached:
             if cached["status"] == "SUCCESS" and cached["distance_meters"] is not None:
-                distances[(wh["warehouse_id"], ngo["ngo_id"])] = int(cached["distance_meters"])
+                pair = (wh["warehouse_id"], ngo["ngo_id"])
+                distances[pair] = int(cached["distance_meters"])
+                if estimated_pairs is not None and cached.get(
+                    "estimated", cached.get("duration_seconds") is None
+                ):
+                    estimated_pairs.add(pair)
         else:
             missing_pairs.append((wh, ngo, key))
 
@@ -71,8 +77,20 @@ def resolve_edge_distances(
         d_m = dist_matrix[i][j]
         dur_s = dur_matrix[i][j]
         status = "SUCCESS" if d_m is not None else "NO_ROUTE"
-        distance_cache.put(key, wh["warehouse_id"], ngo["ngo_id"], d_m, dur_s, status=status)
+        estimated = status == "SUCCESS" and dur_s is None
+        distance_cache.put(
+            key,
+            wh["warehouse_id"],
+            ngo["ngo_id"],
+            d_m,
+            dur_s,
+            status=status,
+            estimated=estimated,
+        )
         if status == "SUCCESS":
-            distances[(wh["warehouse_id"], ngo["ngo_id"])] = int(d_m)
+            pair = (wh["warehouse_id"], ngo["ngo_id"])
+            distances[pair] = int(d_m)
+            if estimated and estimated_pairs is not None:
+                estimated_pairs.add(pair)
 
     return distances

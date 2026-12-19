@@ -122,6 +122,7 @@ def run_allocation_batch(
 
         k = initial_k
         edge_distances: dict[tuple[str, str], int] = {}
+        estimated_edges: set[tuple[str, str]] = set()
         result: dict = {"allocations": [], "unmet_demand": [], "penalty_b_used": 0}
 
         for _ in range(max_expansions + 1):
@@ -133,7 +134,7 @@ def run_allocation_batch(
                 for wh in get_candidate_warehouses(ngo, warehouses, resource, k=k, max_candidates=5 + k):
                     pairs.append((wh, ngo))
 
-            new_dists = resolve_edge_distances(pairs, distance_cache)
+            new_dists = resolve_edge_distances(pairs, distance_cache, estimated_edges)
             edge_distances.update(new_dists)
 
             result = solve_resource_allocation(
@@ -143,6 +144,7 @@ def run_allocation_batch(
                 ngo_priorities=ngo_priorities,
                 edge_distances_meters=edge_distances,
                 penalty_b=penalty_b,
+                estimated_edge_pairs=estimated_edges,
             )
 
             if not result["unmet_demand"]:

@@ -14,6 +14,13 @@ export const mockNGOs = [
   { ngoId:'n8', name:'Manipur Cold Wave Relief',      lat:24.66, lng:93.92, district:'Imphal West',      state:'Manipur' },
 ];
 
+export const mockWarehouses = [
+  { warehouseId:'WH-GUWAHATI', name:'Guwahati Collection Centre', lat:26.18, lng:91.75 },
+  { warehouseId:'WH-SILCHAR', name:'Silchar Relief Store', lat:24.82, lng:92.80 },
+  { warehouseId:'WH-TEZPUR', name:'Tezpur Distribution Hub', lat:26.63, lng:92.80 },
+  { warehouseId:'WH-JORHAT', name:'Jorhat Upper Assam Point', lat:26.75, lng:94.21 },
+];
+
 // One record per (donor, resource) — mirrors the real backend
 export const mockDonations = [
   { donation_id:'don_1', donor_id:'d1', name:'Rahul Sharma',  resource:'blankets',         pledged_quantity:50, status:'PLEDGED',   created_at:'2026-12-17T08:00:00Z', location:{lat:26.14,lng:91.74}, outcomes:[] },
@@ -44,7 +51,7 @@ export const mockAllocation = {
   status:     'PENDING_ADMIN_APPROVAL',
   created_at: '2026-12-17T10:00:00Z',
   allocations: [
-    { warehouse_id:'WH-GUWAHATI', warehouse_name:'Guwahati Collection Centre', ngo_id:'n1', ngo_name:'Guwahati Relief Trust',      resource:'blankets',         allocated_quantity:60, unmet_demand:60, priority_score:0.88, road_distance_meters:12000 },
+    { warehouse_id:'WH-GUWAHATI', warehouse_name:'Guwahati Collection Centre', ngo_id:'n1', ngo_name:'Guwahati Relief Trust',      resource:'blankets',         allocated_quantity:60, unmet_demand:60, priority_score:0.88, road_distance_meters:12000, estimated:true },
     { warehouse_id:'WH-SILCHAR',  warehouse_name:'Silchar Relief Store',        ngo_id:'n4', ngo_name:'Silchar Support Network',    resource:'blankets',         allocated_quantity:50, unmet_demand:40, priority_score:0.92, road_distance_meters:8000  },
     { warehouse_id:'WH-TEZPUR',   warehouse_name:'Tezpur Distribution Hub',     ngo_id:'n2', ngo_name:'Assam Flood Aid Society',    resource:'warm_clothes',     allocated_quantity:55, unmet_demand:25, priority_score:0.65, road_distance_meters:95000 },
     { warehouse_id:'WH-GUWAHATI', warehouse_name:'Guwahati Collection Centre', ngo_id:'n3', ngo_name:'Meghalaya Winter Care',      resource:'tarpaulin_sheets', allocated_quantity:30, unmet_demand:30, priority_score:0.78, road_distance_meters:52000 },
@@ -71,14 +78,14 @@ export const mockWeather = {
     { type:'rain', message:'Heavy rainfall alert — prioritise tarpaulin sheets in West Siang & Cachar',       regions:['Arunachal Pradesh','Assam'] },
   ],
   zones: [
-    { ngoId:'n1', condition:'cold' },
-    { ngoId:'n2', condition:'cold' },
-    { ngoId:'n3', condition:'rain' },
-    { ngoId:'n4', condition:'rain' },
-    { ngoId:'n5', condition:'cold' },
-    { ngoId:'n6', condition:'rain' },
-    { ngoId:'n7', condition:'cold' },
-    { ngoId:'n8', condition:'cold' },
+    { ngoId:'n1', condition:'cold', alertLevel:'HIGH' },
+    { ngoId:'n2', condition:'cold', alertLevel:'MEDIUM' },
+    { ngoId:'n3', condition:'rain', alertLevel:'HIGH' },
+    { ngoId:'n4', condition:'rain', alertLevel:'LOW' },
+    { ngoId:'n5', condition:'cold', alertLevel:'LOW' },
+    { ngoId:'n6', condition:'rain', alertLevel:'MEDIUM' },
+    { ngoId:'n7', condition:'cold', alertLevel:'MEDIUM' },
+    { ngoId:'n8', condition:'cold', alertLevel:'HIGH' },
   ],
 };
 
@@ -88,6 +95,8 @@ export const mockSummary = {
   donations_by_resource:    { blankets:170, warm_clothes:130, tarpaulin_sheets:70 },
   warehouse_stock_by_resource: { blankets:220, warm_clothes:155, tarpaulin_sheets:80 },
   demand_by_resource:        { blankets:460, warm_clothes:130, tarpaulin_sheets:100 },
+  supplied_by_resource:      { blankets:50, warm_clothes:20, tarpaulin_sheets:25 },
+  latest_batch_id: 'b1',
   // legacy keys for backwards compat with adaptSummary
   totalBlankets:   220,
   totalWarmClothes:155,

@@ -477,6 +477,7 @@ def _dispatch(handler_name: str, params: dict, body: dict, event: dict, context)
                 "resource": delivery.get("resource"),
                 "quantity": delivery.get("quantity"),
                 "status": delivery.get("status"),
+                "created_at": delivery.get("created_at"),
                 "dispatched_at": delivery.get("dispatched_at"),
                 "delivered_at": delivery.get("delivered_at"),
             })

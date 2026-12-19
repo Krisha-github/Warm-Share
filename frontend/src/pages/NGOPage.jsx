@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import FloatingField from '../ui/FloatingField';
 
-const WeatherMap = lazy(() => import('../components/WeatherMap.jsx'));
+const WeatherMap = lazy(() => import('../components/maps/WeatherMap.jsx'));
 
 const RESOURCE_FIELDS = [
   { key: 'blankets', label: 'Blankets' },

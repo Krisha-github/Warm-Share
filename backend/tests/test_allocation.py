@@ -3,6 +3,8 @@ import pytest
 from allocation.demand import build_ngo_demand
 from allocation.priority import compute_resource_priorities
 from allocation.min_cost_flow import solve_resource_allocation
+from allocation import candidate_edges
+from geo.distance_cache import InMemoryDistanceCache
 
 
 REQUESTS = [
@@ -77,3 +79,34 @@ def test_allocation_no_demand():
     )
     assert result["allocations"] == []
     assert result["unmet_demand"] == []
+
+
+@pytest.mark.parametrize(("duration", "expected"), [(1800, False), (None, True)])
+def test_allocation_marks_estimated_routes(monkeypatch, duration, expected):
+    warehouse = {
+        "warehouse_id": "WH-GUWAHATI",
+        "latitude": 26.18,
+        "longitude": 91.75,
+    }
+    ngo = {"ngo_id": "NGO-KAMRUP", "latitude": 26.14, "longitude": 91.74}
+    monkeypatch.setattr(
+        candidate_edges,
+        "fetch_distance_matrix",
+        lambda origins, destinations: ([[12000]], [[duration]]),
+    )
+    estimated_edges = set()
+    distances = candidate_edges.resolve_edge_distances(
+        [(warehouse, ngo)],
+        InMemoryDistanceCache(),
+        estimated_edges,
+    )
+    result = solve_resource_allocation(
+        resource="blankets",
+        warehouse_supply={"WH-GUWAHATI": 10},
+        ngo_demand={"NGO-KAMRUP": 5},
+        ngo_priorities={"NGO-KAMRUP": 0.8},
+        edge_distances_meters=distances,
+        estimated_edge_pairs=estimated_edges,
+    )
+
+    assert result["allocations"][0]["estimated"] is expected

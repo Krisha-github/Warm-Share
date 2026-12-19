@@ -1,6 +1,28 @@
 import networkx as nx
 
-DEFAULT_PENALTY_B = 100_000
+DEFAULT_PENALTY_B = 1_000_000
+
+
+def compute_dynamic_penalty_b(
+    edge_distances_meters: dict[tuple[str, str], int],
+    ngo_priorities: dict[str, float],
+    active_ngos: dict[str, int],
+    fallback_b: int = DEFAULT_PENALTY_B,
+) -> int:
+    if not edge_distances_meters:
+        return fallback_b
+
+    positive_priorities = [
+        ngo_priorities.get(nid, 0.0)
+        for nid in active_ngos
+        if ngo_priorities.get(nid, 0.0) > 0
+    ]
+    if not positive_priorities:
+        return fallback_b
+
+    d_max = max(edge_distances_meters.values())
+    p_min = min(positive_priorities)
+    return int(d_max / p_min) + 1
 
 
 def solve_resource_allocation(
@@ -9,13 +31,26 @@ def solve_resource_allocation(
     ngo_demand: dict[str, int],
     ngo_priorities: dict[str, float],
     edge_distances_meters: dict[tuple[str, str], int],
-    penalty_b: int = DEFAULT_PENALTY_B,
+    penalty_b: int | None = None,
 ) -> dict:
     active_ngos = {nid: d for nid, d in ngo_demand.items() if d > 0}
     total_demand = sum(active_ngos.values())
 
     if total_demand == 0:
-        return {"resource": resource, "allocations": [], "unmet_demand": [], "total_cost": 0}
+        return {
+            "resource": resource,
+            "allocations": [],
+            "unmet_demand": [],
+            "total_cost": 0,
+            "penalty_b_used": 0,
+        }
+
+    if penalty_b is None:
+        penalty_b = compute_dynamic_penalty_b(
+            edge_distances_meters=edge_distances_meters,
+            ngo_priorities=ngo_priorities,
+            active_ngos=active_ngos,
+        )
 
     active_warehouses = {wid: s for wid, s in warehouse_supply.items() if s > 0}
 
@@ -82,4 +117,5 @@ def solve_resource_allocation(
         "allocations": allocations,
         "unmet_demand": unmet_demand,
         "total_cost": int(flow_cost),
+        "penalty_b_used": int(penalty_b),
     }

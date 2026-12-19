@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from allocation.demand import build_ngo_demand
 from allocation.priority import compute_resource_priorities
 from allocation.candidate_edges import get_candidate_warehouses, resolve_edge_distances
-from allocation.min_cost_flow import solve_resource_allocation, DEFAULT_PENALTY_B
+from allocation.min_cost_flow import solve_resource_allocation
 from weather.open_meteo import fetch_48h_weather
 
 RESOURCES = ("blankets", "warm_clothes", "tarpaulin_sheets")
@@ -16,7 +16,7 @@ def run_allocation_batch(
     weather_repo=None,
     initial_k: int = 3,
     max_expansions: int = 3,
-    penalty_b: int = DEFAULT_PENALTY_B,
+    penalty_b: int | None = None,
     batch_id: str | None = None,
 ) -> dict:
     if not batch_id:
@@ -37,6 +37,7 @@ def run_allocation_batch(
 
     all_allocations: list[dict] = []
     all_unmet: list[dict] = []
+    penalty_b_by_resource: dict[str, int] = {}
 
     for resource in RESOURCES:
         res_requests = [
@@ -60,7 +61,7 @@ def run_allocation_batch(
 
         k = initial_k
         edge_distances: dict[tuple[str, str], int] = {}
-        result = {"allocations": [], "unmet_demand": []}
+        result = {"allocations": [], "unmet_demand": [], "penalty_b_used": 0}
 
         for _ in range(max_expansions + 1):
             pairs = []
@@ -87,13 +88,14 @@ def run_allocation_batch(
                 break
             k += 2
 
+        penalty_b_by_resource[resource] = result["penalty_b_used"]
         all_allocations.extend(result["allocations"])
         all_unmet.extend(result["unmet_demand"])
 
     return {
         "batch_id": batch_id,
         "status": "PENDING_ADMIN_APPROVAL",
-        "penalty_B": penalty_b,
+        "penalty_b_by_resource": penalty_b_by_resource,
         "allocations": all_allocations,
         "unmet_demand": all_unmet,
         "created_at": datetime.now(timezone.utc).isoformat(),

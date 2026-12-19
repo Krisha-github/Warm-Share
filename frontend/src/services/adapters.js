@@ -10,8 +10,9 @@
 export function adaptDonation(d) {
   return {
     donationId:    d.donation_id   ?? d.donationId   ?? '',
+    pledgeId:      d.pledge_id     ?? d.pledgeId     ?? '',
     donorId:       d.donor_id      ?? d.donorId       ?? '',
-    donorName:     d.name          ?? d.donorName     ?? '',
+    donorName:     d.donor_name    ?? d.name          ?? d.donorName     ?? '',
     resource:      d.resource      ?? '',
     // Flatten items for display (real backend has one record per resource)
     items: d.items ?? {
@@ -44,6 +45,7 @@ export function adaptOutcome(o) {
     resource:  o.resource  ?? '',
     quantity:  o.quantity  ?? 0,
     deliveryId: o.delivery_id ?? o.deliveryId ?? '',
+    deliveryStatus: (o.delivery_status ?? o.deliveryStatus ?? '').toLowerCase(),
   };
 }
 

@@ -51,7 +51,7 @@ greater than zero. All records share a `pledge_id`.
 
 Returns the caller's donations. Each donation contains an `outcomes` array
 with allocation details (`ngo_id`, `ngo_name`, `district`, `quantity`, and
-`delivery_id`). NGO phone numbers are never included.
+`delivery_id`, and `delivery_status`). NGO phone numbers are never included.
 
 ### `GET /donations` — Admin
 

@@ -29,6 +29,33 @@ import {
 // ── Configuration ──────────────────────────────────────────────────────────
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 const BASE_URL  = import.meta.env.VITE_API_URL ?? '';
+const mockCreatedDonations = [];
+const mockCreatedRequests = [];
+const mockDeliveryStatuses = new Map();
+let mockNgoProfile = {
+  ngo_id: 'n1',
+  name: 'Guwahati Relief Trust',
+  phone: '',
+  address_fields: {
+    street: '1 Relief Centre Road',
+    locality: 'Central',
+    city: 'Guwahati',
+    district: 'Kamrup',
+    state: 'Assam',
+    pincode: '781001',
+  },
+};
+
+function saveMockNGOProfile(body) {
+  const { address, ...profile } = body;
+  mockNgoProfile = {
+    ...mockNgoProfile,
+    ...profile,
+    address_fields: { ...address },
+    district: address?.district ?? '',
+    ngo_id: 'n1',
+  };
+}
 
 // Token holder — set by AuthContext after sign-in, cleared on sign-out.
 // Never put the token in a URL, localStorage, or console.log.
@@ -72,26 +99,80 @@ export const api = {
 
   getDonationsMine: () =>
     USE_MOCK
-      ? delay(mockDonations.map(adaptDonation))
+      ? delay([...mockDonations, ...mockCreatedDonations].map(adaptDonation))
       : request('/donations/mine').then(list => list.map(adaptDonation)),
 
   createDonation: (body) =>
     USE_MOCK
-      ? delay(adaptDonation({ donation_id: 'don_' + Date.now(), status: 'PLEDGED', ...body }))
+      ? (() => {
+          const pledgeId = `mock-pledge-${Date.now()}`;
+          const donations = Object.entries(body.items)
+            .filter(([, quantity]) => quantity > 0)
+            .map(([resource, quantity], index) => ({
+              donation_id: `${pledgeId}-${index + 1}`,
+              pledge_id: pledgeId,
+              donor_id: 'd1',
+              donor_name: body.name,
+              resource,
+              pledged_quantity: quantity,
+              status: 'PLEDGED',
+              created_at: new Date().toISOString(),
+              outcomes: [],
+            }));
+          mockCreatedDonations.push(...donations);
+          return delay({ pledge_id: pledgeId, donations: donations.map(adaptDonation) });
+        })()
       : request('/donations', { method: 'POST', body: JSON.stringify(body) })
-          .then(adaptDonation),
+          .then(result => ({
+            pledgeId: result.pledge_id,
+            donations: (result.donations ?? []).map(adaptDonation),
+          })),
 
   // ── Requests ──────────────────────────────────────────────────────────
   getRequests: () =>
     USE_MOCK
-      ? delay(mockRequests.map(adaptRequest))
+      ? delay([...mockRequests, ...mockCreatedRequests].map(adaptRequest))
       : request('/requests').then(list => list.map(adaptRequest)),
 
   createRequest: (body) =>
     USE_MOCK
-      ? delay(mockRequests.slice(0, 1).map(adaptRequest))
+      ? (() => {
+          const requests = Object.entries(body.items)
+            .filter(([, item]) => item.requested_quantity > 0)
+            .map(([resource, item], index) => ({
+              request_id: `mock-request-${Date.now()}-${index}`,
+              ngo_id: 'n1',
+              resource,
+              requested_quantity: item.requested_quantity,
+              current_stock: item.current_stock,
+              people_affected: body.people_affected,
+              status: 'OPEN',
+              created_at: new Date().toISOString(),
+            }));
+          mockCreatedRequests.push(...requests);
+          return delay(requests.map(adaptRequest));
+        })()
       : request('/requests', { method: 'POST', body: JSON.stringify(body) })
           .then(list => list.map(adaptRequest)),
+
+  getNGOMe: () =>
+    USE_MOCK ? delay({ ...mockNgoProfile }) : request('/ngos/me'),
+
+  createNGOProfile: (body) =>
+    USE_MOCK
+      ? (() => {
+          saveMockNGOProfile(body);
+          return delay({ ...mockNgoProfile });
+        })()
+      : request('/ngos', { method: 'POST', body: JSON.stringify(body) }),
+
+  updateNGOMe: (body) =>
+    USE_MOCK
+      ? (() => {
+          saveMockNGOProfile(body);
+          return delay({ ...mockNgoProfile });
+        })()
+      : request('/ngos/me', { method: 'PUT', body: JSON.stringify(body) }),
 
   // ── Allocation ────────────────────────────────────────────────────────
   getAllocation: (batchId = 'latest') =>
@@ -114,16 +195,39 @@ export const api = {
   // ── Deliveries ────────────────────────────────────────────────────────
   getDeliveries: () =>
     USE_MOCK
-      ? delay(mockDeliveries.map(adaptDelivery))
+      ? delay(mockDeliveries.map(delivery => adaptDelivery({
+          ...delivery,
+          status: mockDeliveryStatuses.get(delivery.delivery_id) ?? delivery.status,
+        })))
       : request('/deliveries').then(list => list.map(adaptDelivery)),
 
   updateDeliveryStatus: (deliveryId, status) =>
     USE_MOCK
-      ? delay(adaptDelivery({ delivery_id: deliveryId, status }))
+      ? (() => {
+          mockDeliveryStatuses.set(deliveryId, status);
+          return delay(adaptDelivery({
+            ...mockDeliveries.find(delivery => delivery.delivery_id === deliveryId),
+            delivery_id: deliveryId,
+            status,
+          }));
+        })()
       : request(`/deliveries/${deliveryId}`, {
           method: 'PATCH',
           body: JSON.stringify({ status }),
         }).then(adaptDelivery),
+
+  receiveDonation: (donationId, receivedQuantity) =>
+    USE_MOCK
+      ? delay({
+          donation_id: donationId,
+          status: 'RECEIVED',
+          received_quantity: receivedQuantity,
+          remaining_quantity: receivedQuantity,
+        })
+      : request(`/donations/${donationId}/receive`, {
+          method: 'PATCH',
+          body: JSON.stringify({ received_quantity: receivedQuantity }),
+        }),
 
   // ── Weather ───────────────────────────────────────────────────────────
   getWeather: () =>

@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "aws-amplify": "^6.22.3",
     "framer-motion": "^11.3.0",
     "leaflet": "^1.9.4",
     "react": "^18.3.1",

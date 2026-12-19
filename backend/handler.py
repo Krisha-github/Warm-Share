@@ -250,6 +250,11 @@ def _dispatch(handler_name: str, params: dict, body: dict, event: dict, context)
             return _unauthenticated()
         items = repo.scan_all(donations_table)
         ngo_map = {ngo["ngo_id"]: ngo for ngo in repo.list_ngos()}
+        delivery_map = {
+            delivery.get("delivery_id"): delivery
+            for delivery in repo.scan_all(deliveries_table)
+            if delivery.get("delivery_id")
+        }
         mine = []
         for donation in items:
             if donation.get("donor_id") != sub:
@@ -266,6 +271,9 @@ def _dispatch(handler_name: str, params: dict, body: dict, event: dict, context)
                     ),
                     "quantity": outcome.get("quantity"),
                     "delivery_id": outcome.get("delivery_id"),
+                    "delivery_status": delivery_map.get(
+                        outcome.get("delivery_id"), {}
+                    ).get("status", ""),
                 }
                 for outcome in donation.get("outcomes", [])
             ]

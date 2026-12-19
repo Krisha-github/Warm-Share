@@ -87,7 +87,7 @@ function allocationRows(requests, allocations, deliveries) {
 }
 
 export default function NGOPage() {
-  const { userId } = useAuth();
+  const { userId, isDemo } = useAuth();
   const toast = useToast();
   const [profile, setProfile] = useState(null);
   const [profileForm, setProfileForm] = useState({ name: '', phone: '', address: EMPTY_ADDRESS });
@@ -208,7 +208,9 @@ export default function NGOPage() {
         : await api.createNGOProfile(payload);
       setProfile(saved);
       setSavedProfile(true);
-      toast(profile ? 'Your profile has been updated.' : 'Your profile has been saved.', 'success');
+      toast(isDemo
+        ? 'Saved in demo, nothing is sent'
+        : profile ? 'Your profile has been updated.' : 'Your profile has been saved.', 'success');
     } catch (error) {
       toast(error.message || 'Profile could not be saved.', 'error');
     } finally {
@@ -240,7 +242,7 @@ export default function NGOPage() {
     setBusy(true);
     try {
       await api.createRequest(buildRequestBody(requestForm));
-      toast('Your resource request has been saved.', 'success');
+      toast(isDemo ? 'Saved in demo, nothing is sent' : 'Your resource request has been saved.', 'success');
       setRequestForm(EMPTY_REQUEST);
       setRequestErrors({});
       await loadPage();
@@ -257,7 +259,7 @@ export default function NGOPage() {
       setDeliveries(current => current.map(item => (
         item.deliveryId === delivery.deliveryId ? updated : item
       )));
-      toast('Thank you for confirming receipt.', 'success');
+      toast(isDemo ? 'Saved in demo, nothing is sent' : 'Thank you for confirming receipt.', 'success');
     } catch (error) {
       toast(error.message || 'Receipt could not be confirmed.', 'error');
     }

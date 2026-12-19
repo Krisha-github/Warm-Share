@@ -9,12 +9,16 @@ import {
   signOut as amplifySignOut,
   signUp as amplifySignUp,
 } from 'aws-amplify/auth';
-import { clearAuthToken, setAuthToken } from '../services/api';
+import { clearAuthToken, setApiDemoSession, setAuthToken } from '../services/api';
 
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
+const DEMO_ENABLED = import.meta.env.VITE_ENABLE_DEMO === 'true';
 const USER_POOL_ID = import.meta.env.VITE_COGNITO_USER_POOL_ID;
 const CLIENT_ID = import.meta.env.VITE_COGNITO_CLIENT_ID;
+const COGNITO_CONFIGURED = Boolean(USER_POOL_ID && CLIENT_ID);
+const LOCAL_MOCK_MODE = USE_MOCK && !COGNITO_CONFIGURED;
 const VALID_ROLES = new Set(['Donor', 'NGO', 'Admin', 'WarehouseOperator']);
+const DEMO_ROLES = new Set(['Donor', 'NGO', 'Admin']);
 const MOCK_USERS = {
   Donor: 'd1',
   NGO: 'n1',
@@ -24,7 +28,7 @@ const MOCK_USERS = {
 
 const AuthContext = createContext(null);
 
-if (!USE_MOCK && USER_POOL_ID && CLIENT_ID) {
+if (COGNITO_CONFIGURED) {
   Amplify.configure({
     Auth: {
       Cognito: {
@@ -36,7 +40,7 @@ if (!USE_MOCK && USER_POOL_ID && CLIENT_ID) {
 }
 
 function assertAuthConfigured() {
-  if (!USER_POOL_ID || !CLIENT_ID) {
+  if (!COGNITO_CONFIGURED) {
     throw new Error('Set VITE_COGNITO_USER_POOL_ID and VITE_COGNITO_CLIENT_ID to enable sign-in.');
   }
 }
@@ -54,20 +58,24 @@ function roleFromSession(session) {
 }
 
 export function AuthProvider({ children }) {
-  const [role, setRole] = useState(null);
-  const [userId, setUserId] = useState(null);
-  const [loading, setLoading] = useState(!USE_MOCK);
+  const [realRole, setRealRole] = useState(null);
+  const [realUserId, setRealUserId] = useState(null);
+  const [demoSession, setDemoSession] = useState(null);
+  const [loading, setLoading] = useState(COGNITO_CONFIGURED);
+  const role = demoSession?.role ?? realRole;
+  const userId = demoSession?.userId ?? realUserId;
 
   const applySession = useCallback(async () => {
     assertAuthConfigured();
     const result = roleFromSession(await fetchAuthSession());
-    setRole(result.role);
-    setUserId(result.userId);
+    setDemoSession(null);
+    setRealRole(result.role);
+    setRealUserId(result.userId);
     return result;
   }, []);
 
   useEffect(() => {
-    if (USE_MOCK || !USER_POOL_ID || !CLIENT_ID) {
+    if (!COGNITO_CONFIGURED) {
       setLoading(false);
       return undefined;
     }
@@ -77,14 +85,15 @@ export function AuthProvider({ children }) {
       .then(session => {
         if (!active || !session.tokens?.idToken) return;
         const result = roleFromSession(session);
-        setRole(result.role);
-        setUserId(result.userId);
+        setRealRole(result.role);
+        setRealUserId(result.userId);
       })
       .catch(() => {
         if (active) {
           clearAuthToken();
-          setRole(null);
-          setUserId(null);
+          setDemoSession(null);
+          setRealRole(null);
+          setRealUserId(null);
         }
       })
       .finally(() => {
@@ -97,8 +106,9 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     const handleExpired = () => {
       clearAuthToken();
-      setRole(null);
-      setUserId(null);
+      setDemoSession(null);
+      setRealRole(null);
+      setRealUserId(null);
     };
     window.addEventListener('auth:expired', handleExpired);
     return () => window.removeEventListener('auth:expired', handleExpired);
@@ -106,6 +116,10 @@ export function AuthProvider({ children }) {
 
   const signIn = useCallback(async (username, password) => {
     assertAuthConfigured();
+    clearAuthToken();
+    setDemoSession(null);
+    setRealRole(null);
+    setRealUserId(null);
     const result = await amplifySignIn({ username, password });
     if (result.isSignedIn) {
       const session = await applySession();
@@ -142,46 +156,65 @@ export function AuthProvider({ children }) {
     });
   }, []);
 
-  const mockLogin = useCallback(mockRole => {
-    if (!USE_MOCK || !VALID_ROLES.has(mockRole)) return;
+  const startDemoSession = useCallback(async demoRole => {
+    const allowedRoles = LOCAL_MOCK_MODE ? VALID_ROLES : DEMO_ROLES;
+    if (!(DEMO_ENABLED || LOCAL_MOCK_MODE) || !allowedRoles.has(demoRole)) {
+      throw new Error('This demo role is not available.');
+    }
+    if (realRole && COGNITO_CONFIGURED) await amplifySignOut();
+
     clearAuthToken();
-    setRole(mockRole);
-    setUserId(MOCK_USERS[mockRole]);
-  }, []);
+    const nextSession = {
+      demo: true,
+      role: demoRole,
+      userId: MOCK_USERS[demoRole],
+    };
+    setApiDemoSession(nextSession);
+    setRealRole(null);
+    setRealUserId(null);
+    setDemoSession(nextSession);
+    return nextSession;
+  }, [realRole]);
 
   const signOut = useCallback(async () => {
     try {
-      if (!USE_MOCK && USER_POOL_ID && CLIENT_ID) await amplifySignOut();
+      if (realRole && COGNITO_CONFIGURED) await amplifySignOut();
     } finally {
       clearAuthToken();
-      setRole(null);
-      setUserId(null);
+      setDemoSession(null);
+      setRealRole(null);
+      setRealUserId(null);
     }
-  }, []);
+  }, [realRole]);
 
   const value = useMemo(() => ({
     role,
     userId,
     loading,
+    isDemo: Boolean(demoSession),
+    demoSession,
+    demoEnabled: DEMO_ENABLED,
+    localMockMode: LOCAL_MOCK_MODE,
+    cognitoConfigured: COGNITO_CONFIGURED,
     isAuthenticated: Boolean(role && userId),
-    USE_MOCK,
     signIn,
     signUpDonor,
     confirmSignUp,
     requestPasswordReset,
     confirmPasswordReset,
-    mockLogin,
+    startDemoSession,
     signOut,
   }), [
     role,
     userId,
     loading,
+    demoSession,
     signIn,
     signUpDonor,
     confirmSignUp,
     requestPasswordReset,
     confirmPasswordReset,
-    mockLogin,
+    startDemoSession,
     signOut,
   ]);
 

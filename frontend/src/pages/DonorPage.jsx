@@ -110,7 +110,7 @@ function statusComplete(pledge, milestone) {
 }
 
 export default function DonorPage() {
-  const { userId } = useAuth();
+  const { userId, isDemo } = useAuth();
   const toast = useToast();
   const reducedMotion = useReducedMotion();
   const [form, setForm] = useState(EMPTY_FORM);
@@ -181,7 +181,9 @@ export default function DonorPage() {
       setErrors({});
       setCelebrating(true);
       window.setTimeout(() => setCelebrating(false), reducedMotion ? 1000 : 2400);
-      toast('Your pledge is on its way to someone who needs it. Thank you!', 'success');
+      toast(isDemo
+        ? 'Saved in demo, nothing is sent'
+        : 'Your pledge is on its way to someone who needs it. Thank you!', 'success');
       await loadDonations();
     } catch (error) {
       const message = error.message || 'Your pledge could not be submitted. Please try again.';

@@ -1,6 +1,6 @@
 import { Suspense, lazy } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { AuthProvider } from './context/AuthContext';
+import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './components/Toast';
 import AppShell from './components/AppShell';
 import RequireRole from './components/RequireRole';
@@ -15,11 +15,31 @@ const NGOPage = lazy(() => import('./pages/NGOPage.jsx'));
 const AdminPage = lazy(() => import('./pages/AdminPage.jsx'));
 const WarehousePage = lazy(() => import('./pages/WarehousePage.jsx'));
 
+function DemoBanner() {
+  const { isDemo, signOut } = useAuth();
+  const navigate = useNavigate();
+
+  if (!isDemo) return null;
+
+  const exitDemo = async () => {
+    await signOut();
+    navigate('/login', { replace: true });
+  };
+
+  return (
+    <aside className="ws-demo-banner" role="status" aria-live="polite">
+      <span>Demo mode - sample data</span>
+      <button type="button" onClick={exitDemo}>Exit demo</button>
+    </aside>
+  );
+}
+
 export default function App() {
   return (
     <AuthProvider>
       <ToastProvider>
         <BrowserRouter>
+          <DemoBanner />
           <Suspense fallback={<div className="ws-route-loading" role="status">Loading Warm Share…</div>}>
             <Routes>
               <Route path="/" element={<LandingPage />} />

@@ -5,7 +5,7 @@ import { useToast } from '../components/Toast';
 import FloatingField from '../ui/FloatingField';
 
 export default function WarehousePage() {
-  const { userId } = useAuth();
+  const { userId, isDemo } = useAuth();
   const toast = useToast();
   const [donationId, setDonationId] = useState('');
   const [receivedQuantity, setReceivedQuantity] = useState('');
@@ -45,7 +45,7 @@ export default function WarehousePage() {
       setDonationId('');
       setReceivedQuantity('');
       setErrors({});
-      toast('Donation received and added to warehouse stock.', 'success');
+      toast(isDemo ? 'Saved in demo, nothing is sent' : 'Donation received and added to warehouse stock.', 'success');
     } catch (error) {
       toast(error.message || 'Donation could not be received.', 'error');
     } finally {
@@ -60,7 +60,7 @@ export default function WarehousePage() {
       setDeliveries(current => current.map(item => (
         item.deliveryId === delivery.deliveryId ? updated : item
       )));
-      toast('Delivery marked as dispatched.', 'success');
+      toast(isDemo ? 'Saved in demo, nothing is sent' : 'Delivery marked as dispatched.', 'success');
     } catch (error) {
       toast(error.message || 'Delivery could not be dispatched.', 'error');
     } finally {

@@ -11,6 +11,7 @@ Key safety properties:
 import time
 import uuid
 import logging
+import hashlib
 from datetime import datetime, timezone
 
 from botocore.exceptions import ClientError
@@ -65,13 +66,14 @@ def create_donation(item: dict) -> dict:
     item["donation_id"] = item.get("donation_id", f"DON-{uuid.uuid4().hex[:8].upper()}")
     item["status"] = "PLEDGED"
     item["received_quantity"] = 0
+    item["remaining_quantity"] = 0
     item["created_at"] = datetime.now(timezone.utc).isoformat()
     donations_table.put_item(Item=to_dynamo(item))
     return item
 
 
 def receive_donation(donation_id: str, received_qty: int) -> dict:
-    """Mark a donation RECEIVED; idempotent via ConditionExpression (B6)."""
+    """Receive a pledge once and add its stock only for the winning update."""
     if not isinstance(received_qty, int) or received_qty <= 0:
         raise ValueError("received_quantity must be a positive integer")
 
@@ -79,7 +81,10 @@ def receive_donation(donation_id: str, received_qty: int) -> dict:
     try:
         resp = donations_table.update_item(
             Key={"donation_id": donation_id},
-            UpdateExpression="SET #s = :s, received_quantity = :q, received_at = :t",
+            UpdateExpression=(
+                "SET #s = :s, received_quantity = :q, remaining_quantity = :q, "
+                "received_at = :t"
+            ),
             ConditionExpression="#s = :pledged",
             ExpressionAttributeNames={"#s": "status"},
             ExpressionAttributeValues={
@@ -92,9 +97,12 @@ def receive_donation(donation_id: str, received_qty: int) -> dict:
         )
     except ClientError as exc:
         if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
-            raise ValueError(
-                f"Donation {donation_id} is not in PLEDGED status (already received or not found)"
-            ) from exc
+            existing = donations_table.get_item(
+                Key={"donation_id": donation_id}
+            ).get("Item")
+            if existing and existing.get("status") == "RECEIVED":
+                return existing
+            raise ValueError("Donation is not available to receive") from exc
         raise
 
     donation = resp["Attributes"]
@@ -127,12 +135,24 @@ def _ensure_inventory_key(warehouse_id: str, resource: str) -> None:
 # ── NGO Requests ─────────────────────────────────────────────────────────────
 
 def create_request(item: dict) -> dict:
-    """Upsert the OPEN request for a given (ngo_id, resource) pair (B9)."""
+    """Upsert the single OPEN request for a given NGO and resource."""
     now = datetime.now(timezone.utc).isoformat()
-    item["request_id"] = item.get("request_id", f"REQ-{uuid.uuid4().hex[:8].upper()}")
+    existing = next(
+        (
+            request for request in scan_all(requests_table)
+            if request.get("ngo_id") == item["ngo_id"]
+            and request.get("resource") == item["resource"]
+            and request.get("status") == "OPEN"
+        ),
+        None,
+    )
+    stable_id = hashlib.sha256(
+        f"{item['ngo_id']}:{item['resource']}".encode("utf-8")
+    ).hexdigest()[:16].upper()
+    item["request_id"] = existing.get("request_id") if existing else f"REQ-{stable_id}"
     item["status"] = "OPEN"
     item["approved_incoming_quantity"] = int(item.get("approved_incoming_quantity", 0))
-    item["created_at"] = item.get("created_at", now)
+    item["created_at"] = existing.get("created_at", now) if existing else now
     item["updated_at"] = now
     requests_table.put_item(Item=to_dynamo(item))
     return item
@@ -193,7 +213,7 @@ def approve_batch(batch_id: str, approved_by: str) -> dict:
         raise ValueError(f"Batch {batch_id} not found")
 
     if batch["status"] == "APPROVED":
-        return batch  # already approved — idempotent
+        raise ValueError("Batch already approved")
 
     # CAS: flip PENDING_ADMIN_APPROVAL → APPROVING so a second request 409s
     try:
@@ -215,6 +235,7 @@ def approve_batch(batch_id: str, approved_by: str) -> dict:
         raise
 
     now = datetime.now(timezone.utc).isoformat()
+    ngo_map = {ngo["ngo_id"]: ngo for ngo in list_ngos()}
 
     for alloc in batch.get("allocations", []):
         qty = int(alloc["allocated_quantity"])
@@ -232,17 +253,23 @@ def approve_batch(batch_id: str, approved_by: str) -> dict:
         )
 
         # Create delivery record
-        deliveries_table.put_item(
-            Item=to_dynamo({
-                "delivery_id": f"DEL-{uuid.uuid4().hex[:8].upper()}",
-                "batch_id": batch_id,
-                "warehouse_id": wh_id,
-                "ngo_id": ngo_id,
-                "resource": resource,
-                "quantity": qty,
-                "status": "READY_FOR_DISPATCH",
-                "created_at": now,
-            })
+        delivery = {
+            "delivery_id": f"DEL-{uuid.uuid4().hex[:8].upper()}",
+            "batch_id": batch_id,
+            "warehouse_id": wh_id,
+            "ngo_id": ngo_id,
+            "resource": resource,
+            "quantity": qty,
+            "status": "READY_FOR_DISPATCH",
+            "created_at": now,
+        }
+        deliveries_table.put_item(Item=to_dynamo(delivery))
+        _attribute_donation_outcomes(
+            warehouse_id=wh_id,
+            resource=resource,
+            quantity=qty,
+            delivery=delivery,
+            ngo=ngo_map.get(ngo_id, {}),
         )
 
         # B3: update NGO request so it doesn't get double-allocated
@@ -259,14 +286,83 @@ def approve_batch(batch_id: str, approved_by: str) -> dict:
     return resp["Attributes"]
 
 
+def _attribute_donation_outcomes(
+    warehouse_id: str,
+    resource: str,
+    quantity: int,
+    delivery: dict,
+    ngo: dict,
+) -> None:
+    donations = [
+        item for item in scan_all(donations_table)
+        if item.get("status") == "RECEIVED"
+        and item.get("assigned_warehouse_id") == warehouse_id
+        and item.get("resource") == resource
+        and int(item.get("remaining_quantity", item.get("received_quantity", 0))) > 0
+    ]
+    donations.sort(key=lambda item: (item.get("created_at", ""), item.get("donation_id", "")))
+
+    left = quantity
+    for donation in donations:
+        if left <= 0:
+            break
+        current = donation
+        while left > 0:
+            available = int(
+                current.get("remaining_quantity", current.get("received_quantity", 0))
+            )
+            consumed = min(left, available)
+            if consumed <= 0:
+                break
+            outcome = {
+                "ngo_id": delivery["ngo_id"],
+                "ngo_name": ngo.get("name", ""),
+                "district": ngo.get("district", ""),
+                "quantity": consumed,
+                "delivery_id": delivery["delivery_id"],
+            }
+            try:
+                donations_table.update_item(
+                    Key={"donation_id": current["donation_id"]},
+                    UpdateExpression=(
+                        "SET remaining_quantity = if_not_exists(remaining_quantity, received_quantity) - :q, "
+                        "outcomes = list_append(if_not_exists(outcomes, :empty), :outcome)"
+                    ),
+                    ConditionExpression=(
+                        "#s = :received AND "
+                        "(remaining_quantity >= :q OR "
+                        "(attribute_not_exists(remaining_quantity) AND received_quantity >= :q))"
+                    ),
+                    ExpressionAttributeNames={"#s": "status"},
+                    ExpressionAttributeValues={
+                        ":q": consumed,
+                        ":received": "RECEIVED",
+                        ":empty": [],
+                        ":outcome": [outcome],
+                    },
+                )
+            except ClientError as exc:
+                if exc.response["Error"]["Code"] != "ConditionalCheckFailedException":
+                    raise
+                current = donations_table.get_item(
+                    Key={"donation_id": current["donation_id"]},
+                    ConsistentRead=True,
+                ).get("Item")
+                if not current or current.get("status") != "RECEIVED":
+                    break
+                continue
+            left -= consumed
+            break
+
+
 def _mark_request_allocated(ngo_id: str, resource: str, qty: int, now: str) -> None:
     """Increment approved_incoming_quantity and transition request status (B3)."""
-    # Find the OPEN request for this NGO + resource
-    items = requests_table.scan(
-        FilterExpression="ngo_id = :n AND #r = :res AND #s = :open",
-        ExpressionAttributeNames={"#r": "resource", "#s": "status"},
-        ExpressionAttributeValues={":n": ngo_id, ":res": resource, ":open": "OPEN"},
-    ).get("Items", [])
+    items = [
+        item for item in scan_all(requests_table)
+        if item.get("ngo_id") == ngo_id
+        and item.get("resource") == resource
+        and item.get("status") == "OPEN"
+    ]
 
     if not items:
         logger.warning(

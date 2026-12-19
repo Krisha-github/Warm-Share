@@ -28,6 +28,7 @@ def create_ngo_profile(payload: dict, ngo_id: str) -> dict:
         "ngo_id": ngo_id,
         "name": payload["name"],
         "address": geocoded["formatted_address"],
+        "district": payload["address"].get("district", ""),
         "latitude": lat,
         "longitude": lon,
         "h3_cell": latlng_to_h3(lat, lon),
@@ -64,7 +65,7 @@ def update_ngo_profile(payload: dict, ngo_id: str) -> dict:
     resp = ngos_table.update_item(
         Key={"ngo_id": ngo_id},
         UpdateExpression=(
-            "SET #name = :n, address = :a, latitude = :lat, longitude = :lon, "
+            "SET #name = :n, address = :a, district = :district, latitude = :lat, longitude = :lon, "
             "h3_cell = :h3, location_version = location_version + :one, phone = :ph, "
             "updated_at = :ts"
         ),
@@ -72,6 +73,7 @@ def update_ngo_profile(payload: dict, ngo_id: str) -> dict:
         ExpressionAttributeValues=to_dynamo({
             ":n": payload.get("name", ""),
             ":a": geocoded["formatted_address"],
+            ":district": payload["address"].get("district", ""),
             ":lat": lat,
             ":lon": lon,
             ":h3": latlng_to_h3(lat, lon),

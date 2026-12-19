@@ -1,166 +1,175 @@
-# Warm Share – API Contract v0.1
+# Warm Share API v0.2
 
-> **Status:** draft for review — agree field names before building.  
-> Base URL: `https://api.warm-share.example.com` (TBD — Devii to confirm once deployed).  
-> All requests and responses are `application/json`.  
-> Auth: Bearer token in `Authorization` header (Cognito JWT — TBD).
+All request and response bodies use JSON. Send a Cognito **ID token** in the
+`Authorization` header:
 
----
+```http
+Authorization: Bearer <cognito-id-token>
+Content-Type: application/json
+```
+
+The API Gateway Cognito authorizer verifies the token. The backend reads the
+verified `sub` claim as the donor or NGO identity; clients must not send
+`donor_id` or `ngo_id` as identity fields. Role values are `Donor`, `NGO`,
+`Admin`, and `WarehouseOperator`, provided by the `custom:role` claim.
+
+Resource names are `blankets`, `warm_clothes`, and `tarpaulin_sheets`.
+Quantities are non-negative integers. Public error bodies do not include
+exception details, URLs, or credentials.
 
 ## Donations
 
-### POST /donations
-Donor submits a pledge.
+### `POST /donations` — Donor
 
-**Request**
+Creates one pledge and one donation record for each resource with a quantity
+greater than zero. All records share a `pledge_id`.
+
 ```json
 {
-  "donorId": "d1",
-  "items": {
-    "blankets": 50,
-    "warmClothes": 30,
-    "tarpaulin": 10
+  "name": "Donor Name",
+  "phone": "9876543210",
+  "address": {
+    "street": "12 Example Road",
+    "locality": "Central",
+    "city": "Guwahati",
+    "district": "Kamrup",
+    "state": "Assam",
+    "pincode": "781001"
   },
-  "location": { "lat": 26.14, "lng": 91.73 },
-  "contact": "98xxxxxx"
-}
-```
-
-**Response `201`**
-```json
-{
-  "donationId": "don_123",
-  "status": "pledged",
-  "createdAt": "2026-12-17T08:00:00Z"
-}
-```
-
-**Status values:** `pledged` → `confirmed` → `received`
-
----
-
-### GET /donations
-Returns all donations (admin) or the calling donor's donations (donor role).
-
-**Response `200`**
-```json
-[
-  {
-    "donationId": "don_123",
-    "donorId": "d1",
-    "items": { "blankets": 50, "warmClothes": 30, "tarpaulin": 10 },
-    "status": "pledged",
-    "createdAt": "2026-12-17T08:00:00Z"
+  "collection_mode": "DROP_OFF",
+  "items": {
+    "blankets": 5,
+    "warm_clothes": 0,
+    "tarpaulin_sheets": 2
   }
-]
-```
-
----
-
-## Requests
-
-### POST /requests
-NGO submits a resource request.
-
-**Request**
-```json
-{
-  "ngoId": "n1",
-  "ngoName": "Guwahati Relief Trust",
-  "resource": "blankets",
-  "required": 120,
-  "urgency": "high",
-  "peopleAffected": 300,
-  "location": { "lat": 26.18, "lng": 91.75 }
 }
 ```
 
-**`urgency` values:** `low` | `medium` | `high`
+`collection_mode` is `DROP_OFF` or `PICKUP`.
 
-**Response `201`**
+### `GET /donations/mine` — Donor
+
+Returns the caller's donations. Each donation contains an `outcomes` array
+with allocation details (`ngo_id`, `ngo_name`, `district`, `quantity`, and
+`delivery_id`). NGO phone numbers are never included.
+
+### `GET /donations` — Admin
+
+Returns all donation records, including donor information for administration.
+
+### `PATCH /donations/{donation_id}/receive` — WarehouseOperator or Admin
+
+Marks a pledge received and adds the quantity to warehouse stock. The first
+successful receipt sets `remaining_quantity` to `received_quantity`; repeated
+receipt calls do not add stock again.
+
 ```json
-{
-  "requestId": "req_456",
-  "status": "open",
-  "createdAt": "2026-12-17T07:00:00Z"
-}
+{ "received_quantity": 5 }
 ```
 
----
+## NGO profiles and requests
 
-### GET /requests
-Returns all open requests (visible to NGOs and admin).
+### `POST /ngos` — NGO
 
-**Response `200`**
+Creates the caller's profile. The server sets `ngo_id` from the ID token.
+Request fields are `name`, `phone`, and an `address` object with `street`,
+`locality`, `city`, `district`, `state`, and `pincode`.
+
+### `GET /ngos/me` and `PUT /ngos/me` — NGO
+
+Read or update the caller's profile. `PUT` accepts the same profile fields.
+
+### `GET /ngos` — Admin
+
+Returns NGO profiles.
+
+### `POST /requests` — NGO
+
+Creates or updates one OPEN request per caller and resource. The server sets
+`ngo_id` from the ID token.
+
 ```json
-[
-  {
-    "requestId": "req_456",
-    "ngoId": "n1",
-    "ngoName": "Guwahati Relief Trust",
-    "resource": "blankets",
-    "required": 120,
-    "urgency": "high",
-    "peopleAffected": 300,
-    "status": "open",
-    "createdAt": "2026-12-17T07:00:00Z"
+{
+  "people_affected": 120,
+  "items": {
+    "blankets": { "requested_quantity": 50, "current_stock": 4 },
+    "warm_clothes": { "requested_quantity": 0, "current_stock": 0 },
+    "tarpaulin_sheets": { "requested_quantity": 20, "current_stock": 2 }
   }
-]
+}
 ```
 
----
+### `GET /requests` — NGO or Admin
+
+NGOs receive only their own requests. Admins receive all requests. Request
+records do not include donor data.
+
+## Weather and administration
+
+### `GET /weather` — NGO or Admin
+
+Returns weather records with `ngo_name`, `district`, `latitude`, and
+`longitude`. NGOs receive only their own records.
+
+### `GET /admin/summary` — Admin
+
+Returns `donors_applied`, `ngos_applied`, `donations_by_resource`,
+`warehouse_stock_by_resource`, `demand_by_resource`,
+`supplied_by_resource`, and `latest_batch_id`. Demand is outstanding open
+request quantity summed from open requests. Supplied quantity counts
+deliveries marked `DELIVERED`.
 
 ## Allocation
 
-### GET /allocation/{batchId}
-Returns a proposed or confirmed allocation batch. Use `batchId=latest` to get the most recent batch.
+### `POST /allocation/run` — Admin
 
-**Response `200`**
+Runs allocation and creates a batch with status `PENDING_ADMIN_APPROVAL`.
+
+### `GET /allocation/latest` and `GET /allocation/{batch_id}` — Admin or NGO
+
+Returns the latest batch or the requested batch. NGO responses contain only
+that NGO's allocations and unmet demand.
+
+### `POST /allocation/{batch_id}/approve` — Admin
+
+Approves a pending batch, reserves stock, creates deliveries, and attributes
+received donations FIFO by warehouse and resource. A second approval returns
+`409 Conflict`.
+
+## Deliveries
+
+### `GET /relief-feed` — Admin
+
+Returns deliveries with `delivery_id`, `warehouse` (`id`, `name`, `lat`,
+`lon`), `ngo` (`id`, `name`, `lat`, `lon`), `resource`, `quantity`, `status`,
+`dispatched_at`, and `delivered_at`.
+
+### `GET /deliveries` — Admin, WarehouseOperator, or NGO
+
+Returns all deliveries to Admins, deliveries for the operator's warehouse to
+WarehouseOperators, and deliveries for the caller's NGO to NGOs.
+
+### `PATCH /deliveries/{delivery_id}` — Admin, WarehouseOperator, or NGO
+
 ```json
-{
-  "batchId": "b1",
-  "status": "proposed",
-  "createdAt": "2026-12-17T09:00:00Z",
-  "allocations": [
-    {
-      "ngoId": "n1",
-      "ngoName": "Guwahati Relief Trust",
-      "resource": "blankets",
-      "quantity": 40,
-      "unmetDemand": 80
-    }
-  ]
-}
+{ "status": "DISPATCHED" }
 ```
 
-**`status` values:** `proposed` → `confirmed`
+WarehouseOperators may only set `DISPATCHED` for their own warehouse. NGOs may
+only set `DELIVERED` for their own deliveries. Admins may perform either
+transition. Allowed transitions are `READY_FOR_DISPATCH` → `DISPATCHED` →
+`DELIVERED`.
 
----
+## Common responses
 
-### POST /allocation/{batchId}/confirm
-Admin confirms a proposed allocation batch, triggering fulfilment.
-
-**Request body:** empty (`{}`)
-
-**Response `200`**
-```json
-{
-  "batchId": "b1",
-  "status": "confirmed"
-}
-```
-
-**Errors**
-| Code | Meaning |
-|------|---------|
-| `404` | `batchId` not found |
-| `409` | Batch is already confirmed |
-
----
-
-## Open questions for Devii
-
-1. Does `GET /donations` filter by caller identity, or does the backend expect a `?donorId=` query param?
-2. What triggers a new allocation batch — a scheduled job, a manual admin action, or both?
-3. Is `batchId=latest` a real value the backend supports, or should the frontend call a separate `GET /allocation` list endpoint first?
-4. What does the allocation algorithm use for priority — `urgency`, `peopleAffected`, first-come-first-served, or a combination?
+| Status | Meaning |
+| --- | --- |
+| `200` | Request succeeded |
+| `201` | Resource created |
+| `400` | Invalid request |
+| `401` | Authentication required |
+| `403` | Role or ownership is insufficient |
+| `404` | Route or resource not found |
+| `409` | Batch is already approved or being approved |
+| `502` | External service unavailable |
+| `500` | Internal server error; includes a `request_id` |

@@ -92,6 +92,9 @@ def validate_donation(body: dict) -> dict:
     else:
         item_errors = {}
         cleaned_items = {}
+        unknown_resources = set(items) - set(RESOURCES)
+        if unknown_resources:
+            item_errors["_unknown_resources"] = "Unsupported resource names"
         for resource in RESOURCES:
             raw = items.get(resource, 0)
             try:
@@ -141,6 +144,9 @@ def validate_request(body: dict) -> dict:
     else:
         item_errors = {}
         cleaned_items = {}
+        unknown_resources = set(items) - set(RESOURCES)
+        if unknown_resources:
+            item_errors["_unknown_resources"] = "Unsupported resource names"
         for resource in RESOURCES:
             entry = items.get(resource, {})
             if not isinstance(entry, dict):

@@ -15,15 +15,22 @@ import json
 import logging
 import re
 import traceback
+import uuid
 from decimal import Decimal
 
 from auth.cognito import require_role
 from config import ALLOWED_ORIGIN, ExternalServiceError
 from db import repositories as repo
-from db.dynamo import weather_table, deliveries_table
+from db.dynamo import (
+    batches_table,
+    deliveries_table,
+    donations_table,
+    ngos_table,
+    weather_table,
+)
 from db.serialize import to_dynamo
 from deliveries.service import update_delivery_status
-from donations.service import prepare_donation_record
+from donations.service import prepare_donation_records
 from ngos.service import create_ngo_profile, update_ngo_profile, prepare_ngo_request
 from allocation.batch_runner import run_allocation_batch
 from validation import validate_donation, validate_request
@@ -134,19 +141,22 @@ def lambda_handler(event: dict, context) -> dict:
     try:
         body = _parse_body(event)
     except ValueError as exc:
-        return _response(400, {"error": str(exc)})
+        return _response(400, {"error": "Invalid JSON body"})
 
     handler_name, params = _route(method, path)
     if handler_name is None:
-        return _response(404, {"error": f"Route not found: {method} {path}"})
+        return _response(404, {"error": "Route not found"})
 
     try:
         return _dispatch(handler_name, params, body, event, context)
     except ValueError as exc:
-        return _response(400, {"error": exc.args[0] if exc.args else str(exc)})
+        message = str(exc.args[0]) if exc.args else ""
+        if "already being approved" in message or "already approved" in message.lower():
+            return _response(409, {"error": "Batch already approved or being approved"})
+        return _response(400, {"error": "Invalid request"})
     except ExternalServiceError as exc:
         logger.error("External service error: %s", exc)
-        return _response(502, {"error": str(exc)})
+        return _response(502, {"error": "External service unavailable"})
     except Exception:
         # Log the full traceback server-side only — never send it to the client
         request_id = getattr(context, "aws_request_id", "local")
@@ -188,8 +198,6 @@ def _dispatch(handler_name: str, params: dict, body: dict, event: dict, context)
         sub = claims.get("user_id", "")
         if not sub:
             return _unauthenticated()
-        item = deliveries_table.get_item(Key={"ngo_id": sub}).get("Item")  # placeholder
-        from db.dynamo import ngos_table
         item = ngos_table.get_item(Key={"ngo_id": sub}).get("Item")
         if not item:
             return _response(404, {"error": "NGO profile not found"})
@@ -215,18 +223,23 @@ def _dispatch(handler_name: str, params: dict, body: dict, event: dict, context)
         # A1: donor_id comes ONLY from verified claim, never from body
         cleaned = validate_donation(body)
         cleaned["donor_id"] = sub
-        record = prepare_donation_record(
+        pledge_id = f"PLG-{uuid.uuid4().hex[:12].upper()}"
+        records = prepare_donation_records(
             payload=cleaned,
             warehouses=repo.list_warehouses(),
             distance_cache=repo.DynamoDBDistanceCache(),
         )
-        return _response(201, repo.create_donation(record))
+        created = []
+        for record in records:
+            record["pledge_id"] = pledge_id
+            created.append(repo.create_donation(record))
+        return _response(201, {"pledge_id": pledge_id, "donations": created})
 
     if handler_name == "get_donations":
         ok, _ = require_role(event, ("Admin",))
         if not ok:
             return _unauthorized()
-        return _response(200, repo.scan_all(__import__("db.dynamo", fromlist=["donations_table"]).donations_table))
+        return _response(200, repo.scan_all(donations_table))
 
     if handler_name == "get_donations_mine":
         ok, claims = require_role(event, ("Donor",))
@@ -235,10 +248,29 @@ def _dispatch(handler_name: str, params: dict, body: dict, event: dict, context)
         sub = claims.get("user_id", "")
         if not sub:
             return _unauthenticated()
-        from db.dynamo import donations_table
         items = repo.scan_all(donations_table)
-        # A7: filter to this donor only; outcomes include NGO name+district, NOT phone
-        return _response(200, [d for d in items if d.get("donor_id") == sub])
+        ngo_map = {ngo["ngo_id"]: ngo for ngo in repo.list_ngos()}
+        mine = []
+        for donation in items:
+            if donation.get("donor_id") != sub:
+                continue
+            safe_donation = dict(donation)
+            safe_donation["outcomes"] = [
+                {
+                    "ngo_id": outcome.get("ngo_id"),
+                    "ngo_name": ngo_map.get(outcome.get("ngo_id"), {}).get(
+                        "name", outcome.get("ngo_name", "")
+                    ),
+                    "district": ngo_map.get(outcome.get("ngo_id"), {}).get(
+                        "district", outcome.get("district", "")
+                    ),
+                    "quantity": outcome.get("quantity"),
+                    "delivery_id": outcome.get("delivery_id"),
+                }
+                for outcome in donation.get("outcomes", [])
+            ]
+            mine.append(safe_donation)
+        return _response(200, mine)
 
     if handler_name == "patch_donation_receive":
         ok, claims = require_role(event, ("WarehouseOperator", "Admin"))
@@ -278,9 +310,11 @@ def _dispatch(handler_name: str, params: dict, body: dict, event: dict, context)
         ok, claims = require_role(event, ("NGO", "Admin"))
         if not ok:
             return _unauthorized()
+        sub = claims.get("user_id", "")
+        if claims["role"] == "NGO" and not sub:
+            return _unauthenticated()
         items = repo.list_requests()
         if claims["role"] == "NGO":
-            sub = claims.get("user_id", "")
             items = [r for r in items if r.get("ngo_id") == sub]
         return _response(200, items)
 
@@ -289,21 +323,36 @@ def _dispatch(handler_name: str, params: dict, body: dict, event: dict, context)
         ok, claims = require_role(event, ("NGO", "Admin"))
         if not ok:
             return _unauthorized()
+        sub = claims.get("user_id", "")
+        if claims["role"] == "NGO" and not sub:
+            return _unauthenticated()
+        ngos = repo.list_ngos()
+        ngo_map = {item["ngo_id"]: item for item in ngos}
         items = repo.scan_all(weather_table)
         if claims["role"] == "NGO":
-            sub = claims.get("user_id", "")
             items = [w for w in items if w.get("ngo_id") == sub]
-        return _response(200, items)
+        enriched = []
+        for item in items:
+            ngo = ngo_map.get(item.get("ngo_id"), {})
+            enriched.append({
+                **item,
+                "ngo_name": ngo.get("name", ""),
+                "district": ngo.get("district", ""),
+                "latitude": ngo.get("latitude"),
+                "longitude": ngo.get("longitude"),
+            })
+        return _response(200, enriched)
 
     # ── Admin summary ──────────────────────────────────────────────────────────
     if handler_name == "get_admin_summary":
         ok, _ = require_role(event, ("Admin",))
         if not ok:
             return _unauthorized()
-        from db.dynamo import donations_table
         donations = repo.scan_all(donations_table)
         requests_all = repo.list_requests()
         warehouses = repo.list_warehouses()
+        deliveries = repo.scan_all(deliveries_table)
+        batches = repo.scan_all(batches_table)
         # supply per resource
         stock: dict[str, int] = {}
         for wh in warehouses:
@@ -314,18 +363,27 @@ def _dispatch(handler_name: str, params: dict, body: dict, event: dict, context)
         demand: dict[str, int] = {}
         for req in requests_all:
             if req.get("status") == "OPEN":
-                demand[req["resource"]] = demand.get(req["resource"], 0) + int(req.get("requested_quantity", 0))
+                quantity = int(req.get("requested_quantity", 0))
+                demand[req["resource"]] = demand.get(req["resource"], 0) + quantity
         # donations per resource
         donated: dict[str, int] = {}
         for d in donations:
             res = d.get("resource", "")
             donated[res] = donated.get(res, 0) + int(d.get("pledged_quantity", 0))
+        supplied: dict[str, int] = {}
+        for delivery in deliveries:
+            if delivery.get("status") == "DELIVERED":
+                resource = delivery.get("resource", "")
+                supplied[resource] = supplied.get(resource, 0) + int(delivery.get("quantity", 0))
+        latest_batch = max(batches, key=lambda b: b.get("created_at", ""), default=None)
         return _response(200, {
             "donors_applied": len({d["donor_id"] for d in donations}),
-            "ngos_applied": len({r["ngo_id"] for r in requests_all}),
+            "ngos_applied": len({req["ngo_id"] for req in requests_all}),
             "donations_by_resource": donated,
             "warehouse_stock_by_resource": stock,
             "demand_by_resource": demand,
+            "supplied_by_resource": supplied,
+            "latest_batch_id": latest_batch.get("batch_id") if latest_batch else None,
         })
 
     # ── Allocation ────────────────────────────────────────────────────────────
@@ -346,6 +404,9 @@ def _dispatch(handler_name: str, params: dict, body: dict, event: dict, context)
         ok, claims = require_role(event, ("Admin", "NGO"))
         if not ok:
             return _unauthorized()
+        sub = claims.get("user_id", "")
+        if claims["role"] == "NGO" and not sub:
+            return _unauthenticated()
         if handler_name == "get_allocation_latest":
             # Scan and return most recent batch by created_at
             from db.dynamo import batches_table
@@ -358,7 +419,6 @@ def _dispatch(handler_name: str, params: dict, body: dict, event: dict, context)
             if not batch:
                 return _response(404, {"error": "Batch not found"})
         if claims["role"] == "NGO":
-            sub = claims.get("user_id", "")
             batch["allocations"] = [a for a in batch.get("allocations", []) if a["ngo_id"] == sub]
             batch["unmet_demand"] = [u for u in batch.get("unmet_demand", []) if u["ngo_id"] == sub]
         return _response(200, batch)
@@ -376,7 +436,7 @@ def _dispatch(handler_name: str, params: dict, body: dict, event: dict, context)
         except ValueError as exc:
             msg = str(exc.args[0]) if exc.args else str(exc)
             if "already being approved" in msg or "already approved" in msg.lower():
-                return _response(409, {"error": msg})
+                return _response(409, {"error": "Batch already approved or being approved"})
             raise
         return _response(200, result)
 
@@ -386,19 +446,46 @@ def _dispatch(handler_name: str, params: dict, body: dict, event: dict, context)
         if not ok:
             return _unauthorized()
         items = repo.scan_all(deliveries_table)
-        return _response(200, items)
+        warehouse_map = {item["warehouse_id"]: item for item in repo.list_warehouses()}
+        ngo_map = {item["ngo_id"]: item for item in repo.list_ngos()}
+        feed = []
+        for delivery in items:
+            warehouse = warehouse_map.get(delivery.get("warehouse_id"), {})
+            ngo = ngo_map.get(delivery.get("ngo_id"), {})
+            feed.append({
+                "delivery_id": delivery.get("delivery_id"),
+                "warehouse": {
+                    "id": delivery.get("warehouse_id"),
+                    "name": warehouse.get("name", ""),
+                    "lat": warehouse.get("latitude"),
+                    "lon": warehouse.get("longitude"),
+                },
+                "ngo": {
+                    "id": delivery.get("ngo_id"),
+                    "name": ngo.get("name", ""),
+                    "lat": ngo.get("latitude"),
+                    "lon": ngo.get("longitude"),
+                },
+                "resource": delivery.get("resource"),
+                "quantity": delivery.get("quantity"),
+                "status": delivery.get("status"),
+                "dispatched_at": delivery.get("dispatched_at"),
+                "delivered_at": delivery.get("delivered_at"),
+            })
+        return _response(200, feed)
 
     # ── Deliveries ────────────────────────────────────────────────────────────
     if handler_name == "get_deliveries":
         ok, claims = require_role(event, ("Admin", "WarehouseOperator", "NGO"))
         if not ok:
             return _unauthorized()
+        sub = claims.get("user_id", "")
+        if claims["role"] in ("NGO", "WarehouseOperator") and not sub:
+            return _unauthenticated()
         items = repo.scan_all(deliveries_table)
         if claims["role"] == "NGO":
-            sub = claims.get("user_id", "")
             items = [d for d in items if d.get("ngo_id") == sub]
         elif claims["role"] == "WarehouseOperator":
-            sub = claims.get("user_id", "")
             items = [d for d in items if d.get("warehouse_id") == sub]
         return _response(200, items)
 

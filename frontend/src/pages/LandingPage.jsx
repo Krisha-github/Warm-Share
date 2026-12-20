@@ -15,6 +15,8 @@ const IMPACT = [
   { value: 8, suffix: '', label: 'districts supported' },
 ];
 
+const DEMO_ROLES = ['Donor', 'NGO', 'Admin'];
+
 function CountUp({ value, suffix }) {
   const ref = useRef(null);
   const reducedMotion = useReducedMotion();
@@ -151,8 +153,8 @@ function FloatingIllustrations() {
 
 export default function LandingPage() {
   const reducedMotion = useReducedMotion();
-  const { demoEnabled, localMockMode } = useAuth();
-  const demoAvailable = demoEnabled || localMockMode;
+  const { demoEnabled } = useAuth();
+  const demoAvailable = demoEnabled;
   const words = ['Warmth', 'moves', 'when', 'we', 'share.'];
 
   return (
@@ -171,7 +173,9 @@ export default function LandingPage() {
           <span>Warm Share</span>
         </Link>
         <div className="ws-landing-nav__actions">
-          <span className="ws-landing-nav__tag">Community powered relief</span>
+          <Link className="ws-landing-nav__link" to="/">Home</Link>
+          <a className="ws-landing-nav__link" href="#how-it-works">How it works</a>
+          <a className="ws-landing-nav__link" href="#safety">Safety</a>
           {demoAvailable && (
             <Link className="ws-button ws-button--quiet" to="/login?demo=true#demo-sessions">Try the demo</Link>
           )}
@@ -235,6 +239,26 @@ export default function LandingPage() {
         <FloatingIllustrations />
       </section>
 
+      {demoAvailable && (
+        <section className="ws-demo-quickstart" aria-labelledby="demo-quickstart-heading">
+          <div>
+            <p className="ws-eyebrow">Sample data only</p>
+            <h2 id="demo-quickstart-heading">Explore a role</h2>
+          </div>
+          <div className="ws-demo-quickstart__buttons">
+            {DEMO_ROLES.map(role => (
+              <Link
+                className="ws-button ws-button--butter"
+                key={role}
+                to={`/login?demo=true&role=${role}`}
+              >
+                Try the demo as {role}
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
       <section className="ws-impact" aria-label="Our impact">
         <p className="ws-eyebrow">Warmth in motion</p>
         <div className="ws-impact__grid">
@@ -277,7 +301,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <section className="ws-safety" aria-labelledby="safety-heading">
+      <section className="ws-safety" id="safety" aria-labelledby="safety-heading">
         <div className="ws-safety__heading">
           <p className="ws-eyebrow">Care at every step</p>
           <h2 id="safety-heading">How we keep it safe</h2>

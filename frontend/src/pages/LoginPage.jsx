@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
 import FloatingField from '../ui/FloatingField';
@@ -53,16 +53,7 @@ export default function LoginPage() {
   const [demoError, setDemoError] = useState('');
   const [busy, setBusy] = useState(false);
   const demoSection = useRef(null);
-  const demoRoles = localMockMode && !demoEnabled ? LOCAL_ROLES : DEMO_ROLES;
-
-  useEffect(() => {
-    if (searchParams.get('demo') === 'true') {
-      demoSection.current?.scrollIntoView({
-        block: 'center',
-        behavior: reducedMotion ? 'auto' : 'smooth',
-      });
-    }
-  }, [reducedMotion, searchParams]);
+  const demoRoles = localMockMode ? LOCAL_ROLES : DEMO_ROLES;
 
   const update = field => event => {
     setForm(current => ({ ...current, [field]: event.target.value }));
@@ -70,11 +61,11 @@ export default function LoginPage() {
     setFormError('');
   };
 
-  const finishLogin = role => {
+  const finishLogin = useCallback(role => {
     navigate(ROLE_HOME[role] ?? '/', { replace: true });
-  };
+  }, [navigate]);
 
-  const handleDemoLogin = async role => {
+  const handleDemoLogin = useCallback(async role => {
     setBusy(true);
     setDemoError('');
     try {
@@ -87,7 +78,22 @@ export default function LoginPage() {
     } finally {
       setBusy(false);
     }
-  };
+  }, [finishLogin, startDemoSession, toast]);
+
+  useEffect(() => {
+    if (searchParams.get('demo') !== 'true') return;
+
+    const requestedRole = searchParams.get('role');
+    if (demoEnabled && !loading && DEMO_ROLES.includes(requestedRole)) {
+      void handleDemoLogin(requestedRole);
+      return;
+    }
+
+    demoSection.current?.scrollIntoView({
+      block: 'center',
+      behavior: reducedMotion ? 'auto' : 'smooth',
+    });
+  }, [demoEnabled, handleDemoLogin, loading, reducedMotion, searchParams]);
 
   const validateCredentials = () => {
     const next = {};
@@ -224,7 +230,7 @@ export default function LoginPage() {
             : 'Sign in to continue your work with Warm Share.'}
         </p>
 
-        <div className={`ws-auth-options${demoEnabled || localMockMode ? '' : ' ws-auth-options--single'}`}>
+        <div className={`ws-auth-options${demoEnabled ? '' : ' ws-auth-options--single'}`}>
           <section className="ws-auth-section" aria-labelledby="real-auth-heading">
             <h2 id="real-auth-heading">Sign in or create an account</h2>
             {!cognitoConfigured ? (
@@ -336,7 +342,7 @@ export default function LoginPage() {
             )}
           </section>
 
-          {(demoEnabled || localMockMode) && (
+          {demoEnabled && (
             <section className="ws-demo-section" ref={demoSection} id="demo-sessions" aria-labelledby="demo-heading">
               <h2 id="demo-heading">Explore the demo</h2>
               <p className="ws-mock-note">Demo uses sample data only. No real accounts or data.</p>

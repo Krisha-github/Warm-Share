@@ -102,9 +102,23 @@
   gap: 0.7rem;
 }
 
-.ws-landing-nav__tag {
-  color: var(--text-muted);
+.ws-landing-nav__actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.ws-landing-nav__link {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  padding: 0.4rem 0.2rem;
+  color: var(--text-secondary);
   font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.ws-landing-nav__link:hover {
+  color: var(--indigo-700);
 }
 
 .ws-button {
@@ -1464,8 +1478,27 @@
     min-height: 68px;
   }
 
-  .ws-landing-nav__tag {
-    display: none;
+  .ws-landing-nav {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    padding-block: 0.6rem;
+  }
+
+  .ws-landing-nav__actions {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 0.3rem 0.6rem;
+  }
+
+  .ws-landing-nav__link {
+    padding-inline: 0.15rem;
+    font-size: var(--text-xs);
+  }
+
+  .ws-landing-nav__actions .ws-button {
+    min-height: 44px;
+    padding: 0.45rem 0.7rem;
+    font-size: var(--text-xs);
   }
 
   .ws-hero {
@@ -2654,6 +2687,40 @@
   margin: 0 auto 4rem;
 }
 
+.ws-demo-quickstart {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 1rem;
+  width: min(100% - 2rem, 1200px);
+  margin: 0 auto 2.5rem;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--surface);
+}
+
+.ws-demo-quickstart h2 {
+  color: var(--indigo-900);
+  font-size: clamp(1.25rem, 2vw, 1.7rem);
+}
+
+[data-theme="dark"] .ws-demo-quickstart h2 {
+  color: var(--text-primary);
+}
+
+.ws-demo-quickstart__buttons {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0.6rem;
+}
+
+.ws-demo-quickstart__buttons .ws-button {
+  color: var(--indigo-900);
+}
+
 .ws-safety__heading {
   margin-bottom: 1.4rem;
   text-align: center;
@@ -2714,6 +2781,10 @@
 @media (max-width: 560px) {
   .ws-auth-options,
   .ws-safety__grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ws-demo-quickstart {
     grid-template-columns: 1fr;
   }
 

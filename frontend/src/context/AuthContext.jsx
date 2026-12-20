@@ -12,7 +12,7 @@ import {
 import { clearAuthToken, setApiDemoSession, setAuthToken } from '../services/api';
 
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
-const DEMO_ENABLED = import.meta.env.VITE_ENABLE_DEMO === 'true';
+const DEMO_ENABLED = import.meta.env.VITE_ENABLE_DEMO !== 'false';
 const USER_POOL_ID = import.meta.env.VITE_COGNITO_USER_POOL_ID;
 const CLIENT_ID = import.meta.env.VITE_COGNITO_CLIENT_ID;
 const COGNITO_CONFIGURED = Boolean(USER_POOL_ID && CLIENT_ID);
@@ -158,7 +158,7 @@ export function AuthProvider({ children }) {
 
   const startDemoSession = useCallback(async demoRole => {
     const allowedRoles = LOCAL_MOCK_MODE ? VALID_ROLES : DEMO_ROLES;
-    if (!(DEMO_ENABLED || LOCAL_MOCK_MODE) || !allowedRoles.has(demoRole)) {
+    if (!DEMO_ENABLED || !allowedRoles.has(demoRole)) {
       throw new Error('This demo role is not available.');
     }
     if (realRole && COGNITO_CONFIGURED) await amplifySignOut();
